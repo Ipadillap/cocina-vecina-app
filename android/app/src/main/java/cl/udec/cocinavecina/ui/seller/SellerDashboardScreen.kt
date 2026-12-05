@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cl.udec.cocinavecina.data.Repository
 import cl.udec.cocinavecina.data.network.OfferView
@@ -54,8 +54,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 private val Ink = Color(0xFF13241E)
-private val Forest = Color(0xFF1E4034)
-private val Terracotta = Color(0xFFB8431A)
 private val Peach = Color(0xFFF28B5E)
 
 private const val SELLER = "SELLER"
@@ -75,15 +73,16 @@ fun SellerDashboardScreen(
     onPublish: () -> Unit,
     onOpenOrder: (Long) -> Unit,
 ) {
-    var offer by remember { mutableStateOf<OfferView?>(null) }
+    var offers by remember { mutableStateOf<List<OfferView>>(emptyList()) }
     var requests by remember { mutableStateOf<List<PurchaseRequestView>>(emptyList()) }
     var deliveries by remember { mutableStateOf<List<OrderView>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
+    var acting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(version) {
-        repository.call { myOffers() }.onSuccess { list -> offer = list.firstOrNull { it.status == ACTIVE } }
+        repository.call { myOffers() }.onSuccess { list -> offers = list.filter { it.status == ACTIVE } }
             .onFailure { error = it.message }
         repository.call { pendingRequests() }.onSuccess { list -> requests = list.filter { it.turn == SELLER } }
         repository.call { myOrders() }.onSuccess { list ->
@@ -95,30 +94,40 @@ fun SellerDashboardScreen(
     }
 
     fun act(block: suspend () -> Result<Any?>) {
+        if (acting) return
+        acting = true
         scope.launch {
-            block().onSuccess { error = null }.onFailure { error = it.message }
-            version++
+            try {
+                block().onSuccess { error = null }.onFailure { error = it.message }
+            } finally {
+                acting = false
+                version++
+            }
         }
     }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Mi oferta y solicitudes", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+        item { Text("Mis ofertas y solicitudes", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
         item { ErrorMessage(error) }
-        item {
-            val current = offer
-            if (current == null) {
-                Hint("No tienes una oferta activa.")
-            } else {
-                ActiveOfferCard(current, onCloseEarly = { act { repository.call { closeOffer(current.id) } } })
+        if (offers.isEmpty()) {
+            item { Hint("No tienes ofertas activas.") }
+        } else {
+            items(offers, key = { "offer-${it.id}" }) { current ->
+                ActiveOfferCard(
+                    offer = current,
+                    enabled = !acting,
+                    onCloseEarly = { act { repository.call { closeOffer(current.id) } } },
+                )
             }
         }
-        item { OutlinedButton(onClick = onPublish, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Publicar plato") } }
+        item { OutlinedButton(onClick = onPublish, enabled = !acting, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Publicar plato") } }
 
         item { SectionTitle(if (requests.isEmpty()) "Solicitudes nuevas" else "Solicitudes nuevas · ${requests.size}") }
         if (requests.isEmpty()) item { Hint("Aún no tienes solicitudes pendientes.") }
         items(requests, key = { "request-${it.id}" }) { request ->
             RequestCard(
                 request = request,
+                enabled = !acting,
                 onAccept = { act { repository.call { accept(request.id) } } },
                 onReject = { act { repository.call { reject(request.id) } } },
                 onCounteroffer = { price -> act { repository.call { counteroffer(request.id, Price(price)) } } },
@@ -130,6 +139,7 @@ fun SellerDashboardScreen(
         items(deliveries, key = { "order-${it.id}" }) { order ->
             DeliveryCard(
                 order = order,
+                enabled = !acting,
                 onMarkReady = { act { repository.call { markReady(order.id) } } },
                 onValidate = { onOpenOrder(order.id) },
             )
@@ -166,11 +176,16 @@ private fun buyerOf(name: String?) = name?.takeIf { it.isNotBlank() } ?: "Vecino
 
 /** Tarjeta oscura de la oferta en curso: tiempo restante y porciones reservadas. */
 @Composable
-private fun ActiveOfferCard(offer: OfferView, onCloseEarly: () -> Unit) {
+private fun ActiveOfferCard(
+    offer: OfferView,
+    enabled: Boolean,
+    onCloseEarly: () -> Unit,
+) {
     val minutesLeft = Format.minutesLeft(offer.expiresAt)
     val total = offer.totalPortions ?: offer.availablePortions
     val reserved = (total - offer.availablePortions).coerceAtLeast(0)
-    val progress = 1f - (minutesLeft / 120f).coerceIn(0.05f, 0.95f)
+    val reservedFraction = if (total > 0) reserved.toFloat() / total else 0f
+    val timeFraction = (minutesLeft / 120f).coerceIn(0f, 1f)
     Card(Modifier.fillMaxWidth(), RoundedCornerShape(18.dp), CardDefaults.cardColors(containerColor = Ink)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
@@ -180,13 +195,14 @@ private fun ActiveOfferCard(offer: OfferView, onCloseEarly: () -> Unit) {
                 }
                 OutlinedButton(
                     onClick = onCloseEarly,
+                    enabled = enabled,
                     border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                 ) { Text("Cerrar antes", fontWeight = FontWeight.Bold) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.18f))) {
-                    Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Peach))
+                    Box(Modifier.fillMaxWidth(timeFraction).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Peach))
                 }
                 Text(
                     "${Format.duration(minutesLeft)} · hasta ${Format.clockTime(offer.expiresAt)}",
@@ -195,18 +211,26 @@ private fun ActiveOfferCard(offer: OfferView, onCloseEarly: () -> Unit) {
                     color = Color(0xFFFFB08F),
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(total) { index ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.White.copy(alpha = 0.18f)),
+                ) {
                     Box(
-                        Modifier.width(26.dp).height(10.dp).clip(RoundedCornerShape(3.dp))
-                            .background(if (index < reserved) Peach else Color.White.copy(alpha = 0.85f)),
+                        Modifier
+                            .fillMaxWidth(reservedFraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Peach),
                     )
                 }
                 Text(
                     "$reserved reservada${if (reserved == 1) "" else "s"} · ${offer.availablePortions} disponibles",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFC9D6CF),
-                    modifier = Modifier.padding(start = 6.dp),
                 )
             }
         }
@@ -216,12 +240,14 @@ private fun ActiveOfferCard(offer: OfferView, onCloseEarly: () -> Unit) {
 @Composable
 private fun RequestCard(
     request: PurchaseRequestView,
+    enabled: Boolean,
     onAccept: () -> Unit,
     onReject: () -> Unit,
     onCounteroffer: (Int) -> Unit,
 ) {
     val name = buyerOf(request.buyerName)
     val canCounter = request.rounds < NegotiationRules.MAX_ROUNDS
+    val round = (request.rounds + 1).coerceAtMost(NegotiationRules.MAX_ROUNDS)
     var countering by remember(request.id) { mutableStateOf(false) }
     var newPrice by remember(request.id) { mutableStateOf("") }
     val parsedPrice = newPrice.toIntOrNull()?.takeIf(NegotiationRules::isValidStep)
@@ -229,34 +255,51 @@ private fun RequestCard(
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Avatar(name, Color(0xFFDCE7DF), Forest)
+                Avatar(name, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
                 Column(Modifier.weight(1f)) {
                     Text("$name · ${portionsLabel(request.portions)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        "Ronda ${request.rounds} de ${NegotiationRules.MAX_ROUNDS}",
+                        "Ronda $round de ${NegotiationRules.MAX_ROUNDS}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(Format.pesos(request.currentPrice), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFF9A3411))
+                    Text(Format.pesos(request.currentPrice), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                     Text("c/u", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            Button(
+                onClick = onAccept,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+            ) {
+                Text(
+                    "Aceptar ${Format.pesos(request.currentPrice * request.portions)}",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(
-                    onClick = onAccept,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
-                ) { Text("Aceptar ${Format.pesos(request.currentPrice * request.portions)}", fontWeight = FontWeight.Bold) }
                 if (canCounter) {
                     OutlinedButton(
                         onClick = { countering = !countering },
+                        enabled = enabled,
                         modifier = Modifier.weight(1f).height(48.dp),
-                        border = BorderStroke(2.dp, Forest),
-                    ) { Text("Contraofertar", fontWeight = FontWeight.Bold, color = Forest) }
+                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                    ) {
+                        Text("Contraofertar", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                OutlinedButton(onClick = onReject, modifier = Modifier.height(48.dp)) { Text("✕") }
+                OutlinedButton(
+                    onClick = onReject,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Text("Rechazar", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             if (countering && canCounter) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -270,7 +313,7 @@ private fun RequestCard(
                     )
                     OutlinedButton(
                         onClick = { parsedPrice?.let(onCounteroffer) },
-                        enabled = parsedPrice != null,
+                        enabled = enabled && parsedPrice != null,
                         modifier = Modifier.height(56.dp),
                     ) { Text("Enviar") }
                 }
@@ -280,16 +323,21 @@ private fun RequestCard(
 }
 
 @Composable
-private fun DeliveryCard(order: OrderView, onMarkReady: () -> Unit, onValidate: () -> Unit) {
+private fun DeliveryCard(
+    order: OrderView,
+    enabled: Boolean,
+    onMarkReady: () -> Unit,
+    onValidate: () -> Unit,
+) {
     val name = buyerOf(order.buyerName)
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.5.dp, Forest),
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Avatar(name, Forest, Color.White)
+                Avatar(name, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
                 Column {
                     Text("$name · ${portionsLabel(order.portions)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(
@@ -301,15 +349,28 @@ private fun DeliveryCard(order: OrderView, onMarkReady: () -> Unit, onValidate: 
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (order.status == ACCEPTED) {
-                    OutlinedButton(onClick = onMarkReady, modifier = Modifier.weight(1f).height(48.dp), border = BorderStroke(2.dp, Forest)) {
-                        Text("Marcar listo", fontWeight = FontWeight.Bold, color = Forest)
+                    OutlinedButton(
+                        onClick = onMarkReady,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                    ) {
+                        Text("Marcar listo", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Button(
                     onClick = onValidate,
+                    enabled = enabled,
                     modifier = Modifier.weight(1f).height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Forest),
-                ) { Text("Validar código", fontWeight = FontWeight.Bold) }
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                ) {
+                    Text(
+                        if (order.status == ACCEPTED) "Ver pedido" else "Validar código",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

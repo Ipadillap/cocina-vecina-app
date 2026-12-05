@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +73,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cl.udec.cocinavecina.data.Repository
 import cl.udec.cocinavecina.data.network.NewOffer
@@ -229,6 +231,7 @@ fun PublishScreen(
     }
     var step by rememberSaveable { mutableIntStateOf(1) }
     var pickingOnMap by rememberSaveable { mutableStateOf(false) }
+    var creatingPoint by rememberSaveable { mutableStateOf(false) }
     var pickupPoints by remember { mutableStateOf<List<PickupPointView>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -239,7 +242,7 @@ fun PublishScreen(
     LaunchedEffect(Unit) {
         repository.call { myPickupPoints() }.onSuccess { points ->
             pickupPoints = points
-            if (draft.pointId == null) draft.pointId = points.firstOrNull()?.id
+            if (draft.pointId == null && !creatingPoint) draft.pointId = points.firstOrNull()?.id
         }
     }
 
@@ -267,8 +270,12 @@ fun PublishScreen(
     }
 
     // T2: ubicación del vendedor para su punto de retiro (el servidor la reduce a la celda de 400 m).
-    val useGps = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        draft.setPin(Locator.lastKnownExact(context))
+    val useGps = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            draft.setPin(Locator.lastKnownExact(context))
+        } else {
+            error = "Sin permiso de ubicación. Puedes escribir la dirección o elegir el punto en el mapa."
+        }
     }
 
     // T4: dirección -> Nominatim (≤ 1 consulta/s, con caché). Si no hay resultado, se envía solo la dirección.
@@ -375,6 +382,8 @@ fun PublishScreen(
                     draft = draft,
                     now = now,
                     pickupPoints = pickupPoints,
+                    creatingPoint = creatingPoint,
+                    onCreatingPointChange = { creatingPoint = it },
                     locating = locating,
                     onLocateAddress = ::locateAddress,
                     onUseGps = {
@@ -527,17 +536,29 @@ private fun DishStep(draft: PublishDraft, uploading: Boolean, preview: ByteArray
                 .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            if (previewImage != null && !uploading) {
+            if (previewImage != null) {
                 Image(previewImage, contentDescription = "Foto elegida", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else Text(
-                when {
-                    uploading -> "Subiendo…"
-                    draft.photoKey == null -> "1 foto"
-                    else -> "Foto lista ✓"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            } else {
+                Text(
+                    if (draft.photoKey == null) "1 foto" else "Foto lista ✓",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (uploading) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.38f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White,
+                    )
+                }
+            }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onPickPhoto, enabled = !uploading, modifier = Modifier.height(48.dp)) {
@@ -719,6 +740,8 @@ private fun ScheduleStep(
     draft: PublishDraft,
     now: Instant,
     pickupPoints: List<PickupPointView>,
+    creatingPoint: Boolean,
+    onCreatingPointChange: (Boolean) -> Unit,
     locating: Boolean,
     onLocateAddress: () -> Unit,
     onUseGps: () -> Unit,
@@ -776,7 +799,29 @@ private fun ScheduleStep(
     // Punto de retiro
     SectionCard(Modifier.fillMaxWidth()) {
         Text("Punto de retiro", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        if (pickupPoints.isEmpty()) {
+        if (pickupPoints.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = creatingPoint,
+                    onClick = {
+                        onCreatingPointChange(true)
+                        draft.pointId = null
+                    },
+                    label = { Text("Nuevo punto") },
+                )
+                pickupPoints.forEach { p ->
+                    FilterChip(
+                        selected = !creatingPoint && draft.pointId == p.id,
+                        onClick = {
+                            onCreatingPointChange(false)
+                            draft.pointId = p.id
+                        },
+                        label = { Text(p.alias) },
+                    )
+                }
+            }
+        }
+        if (pickupPoints.isEmpty() || creatingPoint) {
             OutlinedTextField(
                 draft.alias, { draft.alias = it.take(40) },
                 label = { Text("Nombre del punto") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -799,12 +844,6 @@ private fun ScheduleStep(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
-            }
-        } else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                pickupPoints.forEach { p ->
-                    FilterChip(draft.pointId == p.id, { draft.pointId = p.id }, label = { Text(p.alias) })
-                }
             }
         }
         Text(
@@ -895,7 +934,9 @@ private fun StepperCard(
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = if (highlight) accent else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(

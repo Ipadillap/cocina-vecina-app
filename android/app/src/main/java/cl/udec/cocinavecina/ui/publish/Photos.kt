@@ -3,11 +3,14 @@ package cl.udec.cocinavecina.ui.publish
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
+import kotlin.math.sqrt
 
 object Photos {
     private const val MAX_SIDE = 1080
@@ -31,14 +34,39 @@ object Photos {
         if (scale < 1f) matrix.postScale(scale, scale)
         val scaled =
             if (matrix.isIdentity) original else Bitmap.createBitmap(original, 0, 0, original.width, original.height, matrix, true)
+
+        // JPEG no admite transparencia: se aplana sobre blanco para evitar fondos negros.
+        val flattened =
+            Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                Canvas(bitmap).apply {
+                    drawColor(Color.WHITE)
+                    drawBitmap(scaled, 0f, 0f, null)
+                }
+            }
+
         var quality = 85
         var bytes: ByteArray
         do {
             val output = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
+            flattened.compress(Bitmap.CompressFormat.JPEG, quality, output)
             bytes = output.toByteArray()
             quality -= 10
         } while (bytes.size > MAX_BYTES && quality >= 35)
+
+        var current = flattened
+        while (bytes.size > MAX_BYTES && max(current.width, current.height) > 320) {
+            val factor = sqrt(MAX_BYTES.toDouble() / bytes.size).coerceIn(0.5, 0.9)
+            current =
+                Bitmap.createScaledBitmap(
+                    current,
+                    (current.width * factor).toInt().coerceAtLeast(1),
+                    (current.height * factor).toInt().coerceAtLeast(1),
+                    true,
+                )
+            val output = ByteArrayOutputStream()
+            current.compress(Bitmap.CompressFormat.JPEG, 75, output)
+            bytes = output.toByteArray()
+        }
         return bytes
     }
 

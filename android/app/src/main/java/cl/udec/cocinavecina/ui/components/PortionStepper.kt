@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -58,11 +59,17 @@ fun PortionStepper(
                 )
                 Text(
                     "$portions",
-                    modifier = Modifier.widthIn(min = 32.dp).semantics { contentDescription = "$portions porciones" },
+                    modifier =
+                        Modifier
+                            .widthIn(min = 32.dp, max = 48.dp)
+                            .semantics { contentDescription = "$portions porciones" },
                     textAlign = TextAlign.Center,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 StepButton(
                     label = null,
