@@ -25,6 +25,10 @@ data class OrderDetailUiState(
     val order: OrderView? = null,
     val offer: OfferView? = null,
     val code: String? = null,
+    // El código guardado dejó de servir (5 intentos fallidos): hay que pedir uno nuevo a mano.
+    val isCodeInvalidated: Boolean = false,
+    val isIssuingCode: Boolean = false,
+    val codeError: String? = null,
     val codeInput: String = "",
     val pickup: PickupDetailsView? = null,
     val now: Instant = Instant.now(),
@@ -72,5 +76,5 @@ data class OrderDetailUiState(
         get() = pendingAction != null
 
     val canValidate: Boolean
-        get() = codeInput.length == DELIVERY_CODE_LENGTH && order?.status == READY_STATUS && !isActing
+        get() = codeInput.length == DELIVERY_CODE_LENGTH && order?.status == READY_STATUS && order.codeActive && !isActing
 }

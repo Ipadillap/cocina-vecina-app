@@ -14,6 +14,7 @@ import cl.udec.cocinavecina.data.Repository
 import cl.udec.cocinavecina.data.network.Cancellation
 import cl.udec.cocinavecina.data.network.CodeValidation
 import cl.udec.cocinavecina.data.network.NewRating
+import cl.udec.cocinavecina.data.network.PickupDetailsView
 import cl.udec.cocinavecina.data.network.UserEvent
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
@@ -32,6 +33,7 @@ fun OrderDetailRoute(
     userId: Long,
     orderId: Long,
     onBack: () -> Unit,
+    onOpenPickupMap: (PickupDetailsView) -> Unit = {},
 ) {
     val context = LocalContext.current
     val viewModel: OrderDetailViewModel =
@@ -48,6 +50,7 @@ fun OrderDetailRoute(
                             readStoredCode = { id -> repository.session.code(id) },
                             issueCode = { id -> repository.call { issueCode(id) } },
                             storeCode = { id, code -> repository.session.saveCode(id, code) },
+                            clearStoredCode = { id -> repository.session.clearCode(id) },
                             loadPickup = { id -> repository.call { pickupDetails(id) } },
                             markReady = { id -> repository.call { markReady(id) } },
                             validateDelivery = { id, code -> repository.call { validateDelivery(id, CodeValidation(code)) } },
@@ -78,10 +81,8 @@ fun OrderDetailRoute(
         onCallClick = { phone ->
             runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phone.filter { it.isDigit() || it == '+' }}"))) }
         },
-        onOpenMapClick = { pickup ->
-            val label = Uri.encode(pickup.address)
-            val uri = Uri.parse("geo:${pickup.latitude},${pickup.longitude}?q=${pickup.latitude},${pickup.longitude}($label)")
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        onDirectionsOptionClick = { option, pickup ->
+            openDirections(context, option, pickup.latitude, pickup.longitude, pickup.address)
         },
         onMarkReadyClick = viewModel::onMarkReadyClick,
         onCodeInputChange = viewModel::onCodeInputChange,
@@ -97,5 +98,7 @@ fun OrderDetailRoute(
         onRatingScoreChange = viewModel::onRatingScoreChange,
         onRatingCommentChange = viewModel::onRatingCommentChange,
         onSubmitRatingClick = viewModel::onSubmitRatingClick,
+        onRegenerateCodeClick = viewModel::onRegenerateCodeClick,
+        onOpenPickupMapClick = onOpenPickupMap,
     )
 }

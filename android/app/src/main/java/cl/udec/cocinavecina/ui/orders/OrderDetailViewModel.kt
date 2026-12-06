@@ -23,6 +23,7 @@ class OrderDetailViewModel(
     private val readStoredCode: suspend (orderId: Long) -> String?,
     private val issueCode: suspend (orderId: Long) -> Result<CodeView>,
     private val storeCode: suspend (orderId: Long, code: String) -> Unit,
+    private val clearStoredCode: suspend (orderId: Long) -> Unit,
     private val loadPickup: suspend (orderId: Long) -> Result<PickupDetailsView>,
     private val markReady: suspend (orderId: Long) -> Result<OrderView>,
     private val validateDelivery: suspend (orderId: Long, code: String) -> Result<OrderView>,
@@ -69,6 +70,13 @@ class OrderDetailViewModel(
         }
         mutableState.update { it.copy(codeInput = digits) }
         act(OrderAction.VALIDATE) { validateDelivery(orderId, digits) }
+    }
+
+    fun onRegenerateCodeClick() {
+        val current = mutableState.value
+        if (!current.isBuyer || !current.isInProgress || current.isIssuingCode) return
+        mutableState.update { it.copy(isIssuingCode = true, codeError = null) }
+        viewModelScope.launch { issueNewCode() }
     }
 
     fun onCancelClick() {
@@ -159,8 +167,18 @@ class OrderDetailViewModel(
         if (!state.isPickupUnlocked && state.pickup != null) {
             mutableState.update { it.copy(pickup = null) }
         }
-        if (state.isInProgress && state.code == null) {
-            viewModelScope.launch { fetchCode() }
+        if (state.isInProgress && !state.isIssuingCode && !state.isCodeInvalidated && state.codeError == null) {
+            when {
+                // 5 intentos fallidos invalidan el código en el backend: el guardado ya no sirve.
+                state.order?.codeActive == false -> {
+                    mutableState.update { it.copy(isIssuingCode = true) }
+                    viewModelScope.launch { handleInactiveCode() }
+                }
+                state.code == null -> {
+                    mutableState.update { it.copy(isIssuingCode = true) }
+                    viewModelScope.launch { fetchCode() }
+                }
+            }
         }
         if (state.isPickupUnlocked && state.pickup == null) {
             viewModelScope.launch {
@@ -171,18 +189,44 @@ class OrderDetailViewModel(
         }
     }
 
+    private suspend fun handleInactiveCode() {
+        val stored = runCatching { readStoredCode(orderId) }.getOrNull()
+        if (stored == null && mutableState.value.code == null) {
+            // Nunca se emitió un código en este teléfono: se emite el primero automáticamente.
+            issueNewCode()
+            return
+        }
+        runCatching { clearStoredCode(orderId) }
+        mutableState.update { it.copy(code = null, isCodeInvalidated = true, isIssuingCode = false) }
+    }
+
     private suspend fun fetchCode() {
         val stored = runCatching { readStoredCode(orderId) }.getOrNull()
         if (stored != null) {
-            mutableState.update { it.copy(code = stored) }
+            mutableState.update { it.copy(code = stored, isIssuingCode = false) }
             return
         }
+        issueNewCode()
+    }
+
+    private suspend fun issueNewCode() {
         safely { issueCode(orderId) }
             .onSuccess { issued ->
                 runCatching { storeCode(orderId, issued.code) }
-                mutableState.update { it.copy(code = issued.code) }
+                mutableState.update {
+                    it.copy(
+                        code = issued.code,
+                        isCodeInvalidated = false,
+                        isIssuingCode = false,
+                        codeError = null,
+                        // Evita que el pedido aún sin refrescar vuelva a marcar el código como invalidado.
+                        order = it.order?.copy(codeActive = true),
+                    )
+                }
             }
-            .onFailure { failure -> mutableState.update { it.copy(actionError = failure.toActionMessage()) } }
+            .onFailure { failure ->
+                mutableState.update { it.copy(isIssuingCode = false, codeError = failure.toActionMessage()) }
+            }
     }
 
     private suspend fun <T> safely(block: suspend () -> Result<T>): Result<T> =

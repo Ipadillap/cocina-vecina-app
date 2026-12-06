@@ -78,6 +78,7 @@ class OrderDetailViewModelTest {
         order: OrderView = accepted,
         loadedOrder: () -> Result<OrderView> = { Result.success(order) },
         actionResult: (String) -> Result<OrderView> = { status -> Result.success(order.copy(status = status)) },
+        issueResult: () -> Result<CodeView> = { Result.success(CodeView(5, "482913", order.windowEnd)) },
     ) = OrderDetailViewModel(
         orderId = 5,
         userId = userId,
@@ -86,9 +87,10 @@ class OrderDetailViewModelTest {
         readStoredCode = { storedCode },
         issueCode = {
             issuedCodes++
-            Result.success(CodeView(5, "482913", order.windowEnd))
+            issueResult()
         },
         storeCode = { _, code -> storedCode = code },
+        clearStoredCode = { storedCode = null },
         loadPickup = {
             pickupLoads++
             Result.success(pickup)
@@ -124,6 +126,58 @@ class OrderDetailViewModelTest {
         val state = viewModel().uiState.value
         assertEquals("111222", state.code)
         assertEquals(0, issuedCodes)
+    }
+
+    @Test
+    fun invalidatedCodeIsClearedAndNotReissuedAutomatically() {
+        storedCode = "111222"
+        val state = viewModel(order = accepted.copy(codeActive = false)).uiState.value
+        assertTrue(state.isCodeInvalidated)
+        assertNull(state.code)
+        assertNull(storedCode)
+        assertEquals(0, issuedCodes)
+    }
+
+    @Test
+    fun firstCodeIsIssuedAutomaticallyWhenNoneWasEverIssued() {
+        val state = viewModel(order = accepted.copy(codeActive = false)).uiState.value
+        assertFalse(state.isCodeInvalidated)
+        assertEquals("482913", state.code)
+        assertEquals(1, issuedCodes)
+    }
+
+    @Test
+    fun buyerRegeneratesInvalidatedCode() {
+        storedCode = "111222"
+        val vm = viewModel(order = accepted.copy(codeActive = false))
+        vm.onRegenerateCodeClick()
+        val state = vm.uiState.value
+        assertFalse(state.isCodeInvalidated)
+        assertEquals("482913", state.code)
+        assertEquals("482913", storedCode)
+        assertEquals(1, issuedCodes)
+        vm.onTick()
+        assertEquals("482913", vm.uiState.value.code)
+        assertEquals(1, issuedCodes)
+    }
+
+    @Test
+    fun regenerationShowsBackendErrorWhenIssuesAreExhausted() {
+        storedCode = "111222"
+        val error = ApiError(409, "Se alcanzó el máximo de códigos emitidos para este pedido")
+        val vm = viewModel(order = accepted.copy(codeActive = false), issueResult = { Result.failure(error) })
+        vm.onRegenerateCodeClick()
+        val state = vm.uiState.value
+        assertTrue(state.isCodeInvalidated)
+        assertNull(state.code)
+        assertEquals("Se alcanzó el máximo de códigos emitidos para este pedido", state.codeError)
+    }
+
+    @Test
+    fun sellerCannotValidateWithoutActiveCode() {
+        val vm = viewModel(userId = 2, order = accepted.copy(status = READY_STATUS, codeActive = false))
+        vm.onCodeInputChange("123456")
+        assertFalse(vm.uiState.value.canValidate)
     }
 
     @Test

@@ -165,6 +165,8 @@ data class OrderView(
     val windowEnd: String,
     // Fuera del contrato actual: nombre visible de quien compra (la UI usa "Vecino" si falta).
     val buyerName: String? = null,
+    // false si el código de entrega nunca se emitió o quedó invalidado tras 5 intentos fallidos.
+    val codeActive: Boolean = true,
 )
 
 @Serializable

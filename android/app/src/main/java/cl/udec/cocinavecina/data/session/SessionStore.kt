@@ -94,5 +94,9 @@ class SessionStore(private val context: Context) {
         context.sessionDataStore.edit { it[Keys.code(orderId)] = code }
     }
 
+    suspend fun clearCode(orderId: Long) {
+        context.sessionDataStore.edit { it.remove(Keys.code(orderId)) }
+    }
+
     suspend fun code(orderId: Long): String? = context.sessionDataStore.data.first()[Keys.code(orderId)]
 }

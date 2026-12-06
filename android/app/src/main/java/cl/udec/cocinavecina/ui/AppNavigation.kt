@@ -1,5 +1,6 @@
 package cl.udec.cocinavecina.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +55,7 @@ import cl.udec.cocinavecina.ui.orders.OrderDetailRoute
 import cl.udec.cocinavecina.ui.orders.OrdersHub
 import cl.udec.cocinavecina.ui.orders.OrdersScreen
 import cl.udec.cocinavecina.ui.orders.OrdersSection
+import cl.udec.cocinavecina.ui.orders.PickupMapScreen
 import cl.udec.cocinavecina.ui.publish.PublishScreen
 import cl.udec.cocinavecina.ui.requests.RequestTrackingRoute
 import cl.udec.cocinavecina.ui.requests.RequestsScreen
@@ -305,6 +307,26 @@ private fun MainScaffold(
                     events = container.events.events,
                     userId = session.userId,
                     orderId = entry.arguments?.getLong("id") ?: 0L,
+                    onBack = { nav.popBackStack() },
+                    onOpenPickupMap = { pickup ->
+                        val address = Uri.encode(pickup.address)
+                        nav.navigate("pickup-map?lat=${pickup.latitude}&lon=${pickup.longitude}&address=$address")
+                    },
+                )
+            }
+            composable(
+                "pickup-map?lat={lat}&lon={lon}&address={address}",
+                arguments =
+                    listOf(
+                        navArgument("lat") { type = NavType.StringType },
+                        navArgument("lon") { type = NavType.StringType },
+                        navArgument("address") { type = NavType.StringType },
+                    ),
+            ) { entry ->
+                PickupMapScreen(
+                    latitude = entry.arguments?.getString("lat")?.toDoubleOrNull() ?: 0.0,
+                    longitude = entry.arguments?.getString("lon")?.toDoubleOrNull() ?: 0.0,
+                    address = entry.arguments?.getString("address").orEmpty(),
                     onBack = { nav.popBackStack() },
                 )
             }

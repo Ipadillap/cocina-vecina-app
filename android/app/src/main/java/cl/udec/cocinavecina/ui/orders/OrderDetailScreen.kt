@@ -3,6 +3,7 @@ package cl.udec.cocinavecina.ui.orders
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ import cl.udec.cocinavecina.data.network.OfferView
 import cl.udec.cocinavecina.data.network.OrderView
 import cl.udec.cocinavecina.data.network.PickupDetailsView
 import cl.udec.cocinavecina.ui.common.Format
+import cl.udec.cocinavecina.ui.common.OrderStatusChip
 import cl.udec.cocinavecina.ui.theme.CocinaVecinaTheme
 import cl.udec.cocinavecina.location.Coordinate
 import cl.udec.cocinavecina.ui.explore.OffersMap
@@ -77,7 +79,7 @@ fun OrderDetailScreen(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onCallClick: (phone: String) -> Unit,
-    onOpenMapClick: (pickup: PickupDetailsView) -> Unit,
+    onDirectionsOptionClick: (option: DirectionsOption, pickup: PickupDetailsView) -> Unit,
     onMarkReadyClick: () -> Unit,
     onCodeInputChange: (code: String) -> Unit,
     onValidateClick: () -> Unit,
@@ -88,6 +90,8 @@ fun OrderDetailScreen(
     onRatingScoreChange: (Int) -> Unit = {},
     onRatingCommentChange: (String) -> Unit = {},
     onSubmitRatingClick: () -> Unit = {},
+    onRegenerateCodeClick: () -> Unit = {},
+    onOpenPickupMapClick: (pickup: PickupDetailsView) -> Unit = {},
 ) {
     val order = state.order
     Column(
@@ -117,7 +121,9 @@ fun OrderDetailScreen(
                             state = state,
                             order = order,
                             onCallClick = onCallClick,
-                            onOpenMapClick = onOpenMapClick,
+                            onDirectionsOptionClick = onDirectionsOptionClick,
+                            onOpenPickupMapClick = onOpenPickupMapClick,
+                            onRegenerateCodeClick = onRegenerateCodeClick,
                             onRatingScoreChange = onRatingScoreChange,
                             onRatingCommentChange = onRatingCommentChange,
                             onSubmitRatingClick = onSubmitRatingClick,
@@ -168,6 +174,7 @@ private fun Header(
     val details = listOfNotNull(state.offer?.title, portions, Format.pesos(state.total)).joinToString(" · ")
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground)
+        OrderStatusChip(order.status)
         Text(details, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -248,13 +255,15 @@ private fun BuyerContent(
     state: OrderDetailUiState,
     order: OrderView,
     onCallClick: (String) -> Unit,
-    onOpenMapClick: (PickupDetailsView) -> Unit,
+    onDirectionsOptionClick: (DirectionsOption, PickupDetailsView) -> Unit,
+    onOpenPickupMapClick: (PickupDetailsView) -> Unit,
+    onRegenerateCodeClick: () -> Unit,
     onRatingScoreChange: (Int) -> Unit,
     onRatingCommentChange: (String) -> Unit,
     onSubmitRatingClick: () -> Unit,
 ) {
     if (state.isInProgress) {
-        CodeCard(state, order)
+        CodeCard(state, order, onRegenerateCodeClick)
     }
     if (order.status == DELIVERED_STATUS) {
         InfoStrip(Icons.Filled.CheckCircle, "¡Listo! Retiraste tu pedido. Que lo disfrutes.", highlighted = false)
@@ -266,7 +275,7 @@ private fun BuyerContent(
         )
     }
     state.pickup?.takeIf { state.isPickupUnlocked }?.let { pickup ->
-        UnlockedCard(pickup, onCallClick, onOpenMapClick)
+        UnlockedCard(pickup, onCallClick, onDirectionsOptionClick, onOpenPickupMapClick)
     }
     if (state.isInProgress) {
         InfoStrip(
@@ -369,6 +378,7 @@ private fun RatingCard(
 private fun CodeCard(
     state: OrderDetailUiState,
     order: OrderView,
+    onRegenerateCodeClick: () -> Unit,
 ) {
     var showQr by rememberSaveable { mutableStateOf(false) }
     val code = state.code
@@ -384,7 +394,31 @@ private fun CodeCard(
         ) {
             Text("Código de entrega", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (code == null) {
-                CircularProgressIndicator(Modifier.padding(12.dp).size(32.dp))
+                when {
+                    state.isIssuingCode -> CircularProgressIndicator(Modifier.padding(12.dp).size(32.dp))
+                    state.isCodeInvalidated || state.codeError != null -> {
+                        Text(
+                            if (state.isCodeInvalidated) {
+                                "Tu código se invalidó tras 5 intentos fallidos. Genera uno nuevo para retirar."
+                            } else {
+                                "No pudimos obtener tu código de entrega."
+                            },
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                        )
+                        state.codeError?.let {
+                            Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                        }
+                        PrimaryActionButton(
+                            text = if (state.isCodeInvalidated) "Generar nuevo código" else "Reintentar",
+                            isBusy = false,
+                            enabled = true,
+                            onClick = onRegenerateCodeClick,
+                        )
+                    }
+                    else -> CircularProgressIndicator(Modifier.padding(12.dp).size(32.dp))
+                }
                 return@Column
             }
             Text(
@@ -416,8 +450,17 @@ private fun CodeCard(
 private fun UnlockedCard(
     pickup: PickupDetailsView,
     onCallClick: (String) -> Unit,
-    onOpenMapClick: (PickupDetailsView) -> Unit,
+    onDirectionsOptionClick: (DirectionsOption, PickupDetailsView) -> Unit,
+    onOpenPickupMapClick: (PickupDetailsView) -> Unit,
 ) {
+    var showDirections by rememberSaveable { mutableStateOf(false) }
+    if (showDirections) {
+        DirectionsSheet(
+            address = pickup.address,
+            onOptionClick = { option -> onDirectionsOptionClick(option, pickup) },
+            onDismiss = { showDirections = false },
+        )
+    }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -454,16 +497,31 @@ private fun UnlockedCard(
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    "Toca para ampliar",
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                // El mapa no interactivo consume los toques: esta capa transparente los recibe.
+                Box(Modifier.fillMaxSize().clickable { onOpenPickupMapClick(pickup) })
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { DetailRow(Icons.Filled.Place, "Dirección", pickup.address) }
                 OutlinedButton(
-                    onClick = { onOpenMapClick(pickup) },
+                    onClick = { showDirections = true },
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                 ) {
                     Icon(Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Abrir mapa", modifier = Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold)
+                    Text("Cómo llegar", modifier = Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold)
                 }
             }
             pickup.instructions?.takeIf { it.isNotBlank() }?.let {
@@ -594,6 +652,14 @@ private fun CodeValidationCard(
 ) {
     val error = state.actionError.takeIf { state.pendingAction == null }
     SellerCard("Valida la entrega", "Pide el código de 6 dígitos a quien retira, o escanea su QR.") {
+        if (state.order?.codeActive == false) {
+            Text(
+                "No hay un código vigente: pide a quien compra que genere uno nuevo en su app.",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         OutlinedTextField(
             value = state.codeInput,
             onValueChange = onCodeInputChange,
@@ -766,7 +832,7 @@ private fun previewState(
 @Composable
 private fun OrderDetailBuyerPreview() {
     CocinaVecinaTheme {
-        OrderDetailScreen(previewState(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        OrderDetailScreen(previewState(), {}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {})
     }
 }
 
@@ -774,6 +840,6 @@ private fun OrderDetailBuyerPreview() {
 @Composable
 private fun OrderDetailSellerPreview() {
     CocinaVecinaTheme {
-        OrderDetailScreen(previewState(userId = 2, status = READY_STATUS), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        OrderDetailScreen(previewState(userId = 2, status = READY_STATUS), {}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {})
     }
 }
