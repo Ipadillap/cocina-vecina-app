@@ -28,7 +28,7 @@ fun CocinaVecinaMark(
     size: Dp = 34.dp,
 ) {
     Image(
-        painter = painterResource(id = R.drawable.ic_launcher),
+        painter = painterResource(id = R.drawable.ic_logo),
         contentDescription = "Logo CocinaVecina",
         modifier = modifier.size(size)
     )
