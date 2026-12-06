@@ -66,18 +66,68 @@ private fun MarkLabels(
                     fontSize = 12.sp,
                     fontWeight = if (mark.emphasized) FontWeight.Bold else FontWeight.Normal,
                     color = if (mark.emphasized) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
         },
         modifier = Modifier.fillMaxWidth(),
     ) { measurables, constraints ->
         val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
-        val height = placeables.maxOfOrNull { it.height } ?: 0
-        layout(constraints.maxWidth, height) {
-            placeables.forEachIndexed { index, placeable ->
-                val center = (fractions[index] * constraints.maxWidth).toInt()
-                val x = (center - placeable.width / 2).coerceIn(0, (constraints.maxWidth - placeable.width).coerceAtLeast(0))
-                placeable.placeRelative(x, 0)
+        if (placeables.isEmpty()) {
+            return@Layout layout(constraints.maxWidth, 0) {}
+        }
+
+        val minGap = 8.dp.roundToPx()
+        val rowGap = 2.dp.roundToPx()
+        val maxWidth = constraints.maxWidth
+        val totalNeededWidth = placeables.sumOf { it.width } + minGap * (placeables.size - 1)
+
+        val idealX =
+            placeables.mapIndexed { index, placeable ->
+                val center = (fractions[index] * maxWidth).toInt()
+                (center - placeable.width / 2).coerceIn(0, (maxWidth - placeable.width).coerceAtLeast(0))
+            }
+
+        if (totalNeededWidth <= maxWidth) {
+            val ordered = placeables.indices.sortedBy { idealX[it] }
+            val resolvedX = idealX.toIntArray()
+
+            for (i in 1 until ordered.size) {
+                val prev = ordered[i - 1]
+                val curr = ordered[i]
+                val minAllowed = resolvedX[prev] + placeables[prev].width + minGap
+                if (resolvedX[curr] < minAllowed) {
+                    resolvedX[curr] = minAllowed
+                }
+            }
+
+            val last = ordered.last()
+            val maxLastX = (maxWidth - placeables[last].width).coerceAtLeast(0)
+            if (resolvedX[last] > maxLastX) {
+                resolvedX[last] = maxLastX
+                for (i in ordered.size - 2 downTo 0) {
+                    val curr = ordered[i]
+                    val next = ordered[i + 1]
+                    val maxAllowed = resolvedX[next] - minGap - placeables[curr].width
+                    if (resolvedX[curr] > maxAllowed) {
+                        resolvedX[curr] = maxAllowed.coerceAtLeast(0)
+                    }
+                }
+            }
+
+            val height = placeables.maxOf { it.height }
+            layout(maxWidth, height) {
+                placeables.forEachIndexed { index, placeable ->
+                    placeable.placeRelative(resolvedX[index], 0)
+                }
+            }
+        } else {
+            val rowHeight = placeables.maxOf { it.height }
+            val totalHeight = rowHeight * placeables.size + rowGap * (placeables.size - 1)
+            layout(maxWidth, totalHeight) {
+                placeables.forEachIndexed { index, placeable ->
+                    placeable.placeRelative(idealX[index], index * (rowHeight + rowGap))
+                }
             }
         }
     }
