@@ -62,7 +62,7 @@ fun RequestsScreen(
                     Text("Oferta ${request.offerId} · ${request.portions} porción(es)", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "${Format.requestStatus(request.status)} · ${Format.pesos(request.currentPrice)} c/u · " +
-                            "ronda ${request.rounds} de ${NegotiationRules.MAX_ROUNDS}",
+                            "ronda ${NegotiationRules.currentRound(request.rounds)} de ${NegotiationRules.MAX_ROUNDS}",
                     )
                     request.closeReason?.let { Text("Motivo: $it", style = MaterialTheme.typography.bodySmall) }
                     if (request.turn == NegotiationRules.BUYER) {

@@ -26,7 +26,7 @@ data class ProposePriceUiState(
         get() = request != null
 
     val round: Int
-        get() = request?.let { it.rounds + 1 } ?: 1
+        get() = request?.let { NegotiationRules.currentRound(it.rounds) } ?: 1
 
     val price: Int?
         get() = priceText.toIntOrNull()

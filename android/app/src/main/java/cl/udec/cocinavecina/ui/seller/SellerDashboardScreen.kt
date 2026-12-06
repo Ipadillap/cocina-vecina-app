@@ -247,7 +247,7 @@ private fun RequestCard(
 ) {
     val name = buyerOf(request.buyerName)
     val canCounter = request.rounds < NegotiationRules.MAX_ROUNDS
-    val round = (request.rounds + 1).coerceAtMost(NegotiationRules.MAX_ROUNDS)
+    val round = NegotiationRules.currentRound(request.rounds)
     var countering by remember(request.id) { mutableStateOf(false) }
     var newPrice by remember(request.id) { mutableStateOf("") }
     val parsedPrice = newPrice.toIntOrNull()?.takeIf(NegotiationRules::isValidStep)
