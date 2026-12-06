@@ -9,15 +9,14 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-private val Green = Color(0xFF1E4034)
-private val GreenInk = Color(0xFF13241E)
+private val OrangePrimary = Color(0xFFF2711C)
+private val OrangeInk = Color(0xFF2A1508)
+private val OrangeSoft = Color(0xFFFDE8E0)
 private val TextMuted = Color(0xFF4F5E57)
 
 private val Terracotta = Color(0xFFB8431A)
 private val TerracottaDarker = Color(0xFF7E2A0D)
 private val TerracottaSoft = Color(0xFFF6E3D9)
-
-private val Mint = Color(0xFFDCE7DF)
 private val AppBackground = Color(0xFFF0F2EC)
 private val Surface = Color(0xFFFFFFFF)
 private val GrayLighter = Color(0xFFEEF1EC)
@@ -28,10 +27,10 @@ private val Placeholder = Color(0xFF9FB0A6)
 
 private val AppColors =
     lightColorScheme(
-        primary = Green,
+        primary = OrangePrimary,
         onPrimary = Color.White,
-        primaryContainer = Mint,
-        onPrimaryContainer = GreenInk,
+        primaryContainer = OrangeSoft,
+        onPrimaryContainer = OrangeInk,
         secondary = Terracotta,
         onSecondary = Color.White,
         secondaryContainer = TerracottaSoft,
@@ -39,9 +38,9 @@ private val AppColors =
         tertiary = Success,
         onTertiary = Color.White,
         background = AppBackground,
-        onBackground = GreenInk,
+        onBackground = OrangeInk,
         surface = Surface,
-        onSurface = GreenInk,
+        onSurface = OrangeInk,
         surfaceVariant = GrayLighter,
         onSurfaceVariant = TextMuted,
         outline = BorderStrong,
