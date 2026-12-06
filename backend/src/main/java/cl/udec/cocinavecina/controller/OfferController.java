@@ -11,6 +11,7 @@ import cl.udec.cocinavecina.service.OfferService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -52,8 +53,10 @@ public class OfferController {
     }
 
     @GetMapping("/{id}")
-    public OfferView detail(@PathVariable Long id) {
-        return offerService.detail(id);
+    public OfferView detail(@AuthenticationPrincipal Jwt jwt, Authentication authentication, @PathVariable Long id) {
+        final boolean moderator = authentication.getAuthorities().stream()
+            .anyMatch(a -> "ROLE_MODERATOR".equals(a.getAuthority()));
+        return offerService.detail(CurrentUser.id(jwt), moderator, id);
     }
 
     @PatchMapping("/{id}/close")

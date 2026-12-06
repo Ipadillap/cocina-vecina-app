@@ -7,6 +7,8 @@ import java.time.Instant;
 public interface NearbyOfferProjection {
     Long getId();
 
+    String getSeller();
+
     String getTitle();
 
     Category getCategory();

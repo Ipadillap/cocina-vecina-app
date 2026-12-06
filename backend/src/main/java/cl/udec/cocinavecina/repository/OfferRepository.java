@@ -19,8 +19,9 @@ import java.util.Optional;
 public interface OfferRepository extends JpaRepository<Offer, Long> {
     @Query(
         value = """
-            select o.id, o.seller_id, u.display_name as seller, o.title, o.description, o.category,
-                   o.photo_key, o.base_price, o.min_price, o.available_portions,
+            select o.id, o.seller_id, u.display_name as seller, (u.verified_at is not null) as seller_verified,
+                   o.title, o.description, o.category,
+                   o.photo_key, o.base_price, o.min_price, o.available_portions, o.total_portions,
                    (select string_agg(a.allergen, ',' order by a.allergen)
                     from offer_allergen a
                     where a.offer_id = o.id) as allergens,
@@ -36,8 +37,9 @@ public interface OfferRepository extends JpaRepository<Offer, Long> {
 
     @Query(
         value = """
-            select o.id, o.seller_id, u.display_name as seller, o.title, o.description, o.category,
-                   o.photo_key, o.base_price, o.min_price, o.available_portions,
+            select o.id, o.seller_id, u.display_name as seller, (u.verified_at is not null) as seller_verified,
+                   o.title, o.description, o.category,
+                   o.photo_key, o.base_price, o.min_price, o.available_portions, o.total_portions,
                    (select string_agg(a.allergen, ',' order by a.allergen)
                     from offer_allergen a
                     where a.offer_id = o.id) as allergens,
@@ -56,11 +58,12 @@ public interface OfferRepository extends JpaRepository<Offer, Long> {
         value = """
             select r.*
             from (
-                select o.id, o.title, o.category, o.photo_key, o.base_price, o.min_price,
+                select o.id, u.display_name as seller, o.title, o.category, o.photo_key, o.base_price, o.min_price,
                        o.available_portions, o.expires_at, p.cell_lat, p.cell_lon,
                        st_distance(p.cell_center,
                                    cast(st_setsrid(st_makepoint(:lon, :lat), 4326) as geography)) as distance
                 from offer o
+                join app_user u on u.id = o.seller_id
                 join pickup_point p on p.id = o.pickup_point_id
                 where o.status = 'ACTIVE'
                   and o.expires_at > now()

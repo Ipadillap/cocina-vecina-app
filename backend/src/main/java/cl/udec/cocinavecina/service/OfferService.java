@@ -32,6 +32,7 @@ public class OfferService {
     private final NominatimGeocoder geocoder;
     private final FieldEncryptor encryptor;
     private final AuditService audit;
+    private final PhotoService photos;
     private final String photosPublicUrl;
 
     public OfferService(
@@ -43,6 +44,7 @@ public class OfferService {
         NominatimGeocoder geocoder,
         FieldEncryptor encryptor,
         AuditService audit,
+        PhotoService photos,
         @Value("${cocinavecina.photos.public-url}") String photosPublicUrl
     ) {
         this.offers = offers;
@@ -53,6 +55,7 @@ public class OfferService {
         this.geocoder = geocoder;
         this.encryptor = encryptor;
         this.audit = audit;
+        this.photos = photos;
         this.photosPublicUrl = photosPublicUrl;
     }
 
@@ -97,6 +100,9 @@ public class OfferService {
         OfferRules.validatePrices(request.basePrice(), request.minPrice());
         OfferRules.validatePortions(request.portions());
         OfferRules.validateTimes(now, request.preparedAt(), request.expiresAt());
+        if (request.photoKey() != null) {
+            photos.requireOwnedKey(sellerId, request.photoKey());
+        }
 
         final Offer offer = offers.save(Offer.builder()
             .seller(seller)
@@ -122,7 +128,7 @@ public class OfferService {
             .toList());
 
         audit.log(sellerId, "OFFER_PUBLISHED", "offer", offer.getId());
-        return detail(offer.getId());
+        return view(offer.getId());
     }
 
     @Transactional
@@ -157,6 +163,7 @@ public class OfferService {
         return offers.findNearby(lat, lon, radius, categoryFilter, excluded, sort.name()).stream()
             .map(p -> new NearbyOfferView(
                 p.getId(),
+                p.getSeller(),
                 p.getTitle(),
                 p.getCategory(),
                 photoUrl(p.getPhotoKey()),
@@ -171,8 +178,20 @@ public class OfferService {
             .toList();
     }
 
+    /**
+     * Una oferta Oculta o Retirada solo la ven su vendedor y los moderadores; para el resto no existe.
+     */
     @Transactional(readOnly = true)
-    public OfferView detail(Long offerId) {
+    public OfferView detail(Long userId, boolean moderator, Long offerId) {
+        final OfferView view = view(offerId);
+        final boolean restricted = view.status() == OfferStatus.HIDDEN || view.status() == OfferStatus.WITHDRAWN;
+        if (restricted && !moderator && view.sellerId() != userId) {
+            throw ApiException.notFound("No existe la oferta " + offerId);
+        }
+        return view;
+    }
+
+    private OfferView view(Long offerId) {
         return offers.findViewById(offerId)
             .map(this::toView)
             .orElseThrow(() -> ApiException.notFound("No existe la oferta " + offerId));
@@ -188,6 +207,7 @@ public class OfferService {
             p.getId(),
             p.getSellerId(),
             p.getSeller(),
+            Boolean.TRUE.equals(p.getSellerVerified()),
             p.getTitle(),
             p.getDescription(),
             p.getCategory(),
@@ -195,6 +215,7 @@ public class OfferService {
             p.getBasePrice(),
             p.getMinPrice(),
             p.getAvailablePortions(),
+            p.getTotalPortions(),
             allergens(p.getAllergens()),
             p.getPreparedAt(),
             p.getExpiresAt(),

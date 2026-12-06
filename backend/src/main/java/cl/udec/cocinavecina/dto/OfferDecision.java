@@ -14,5 +14,6 @@ public record OfferDecision(
     public enum Action {
         REACTIVATE,
         WITHDRAW,
+        KEEP_HIDDEN,
     }
 }

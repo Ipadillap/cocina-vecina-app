@@ -1,6 +1,7 @@
 package cl.udec.cocinavecina.controller;
 
 import cl.udec.cocinavecina.components.CurrentUser;
+import cl.udec.cocinavecina.dto.AccountDeletionView;
 import cl.udec.cocinavecina.dto.AccountExport;
 import cl.udec.cocinavecina.dto.AccountView;
 import cl.udec.cocinavecina.dto.ConsentChange;
@@ -52,8 +53,8 @@ public class AccountController {
     }
 
     @DeleteMapping
-    public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt) {
-        final boolean deleted = appUserService.delete(CurrentUser.id(jwt));
-        return deleted ? ResponseEntity.noContent().build() : ResponseEntity.accepted().build();
+    public ResponseEntity<AccountDeletionView> delete(@AuthenticationPrincipal Jwt jwt) {
+        final AccountDeletionView pending = appUserService.delete(CurrentUser.id(jwt));
+        return pending == null ? ResponseEntity.noContent().build() : ResponseEntity.accepted().body(pending);
     }
 }

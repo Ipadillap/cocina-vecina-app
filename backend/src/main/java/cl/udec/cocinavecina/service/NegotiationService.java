@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 
 @Service
 public class NegotiationService {
-    private static final Duration PICKUP_WINDOW = Duration.ofHours(2);
+    private static final Duration PICKUP_WINDOW = Duration.ofMinutes(30);
     private static final List<String> OPEN_STATUSES = List.of(
         PurchaseRequestStatus.OFFER_SENT.name(),
         PurchaseRequestStatus.COUNTEROFFER.name()
