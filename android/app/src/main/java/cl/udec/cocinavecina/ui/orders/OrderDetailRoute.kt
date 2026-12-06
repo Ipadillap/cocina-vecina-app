@@ -76,6 +76,11 @@ fun OrderDetailRoute(
         onCallClick = { phone ->
             runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phone.filter { it.isDigit() || it == '+' }}"))) }
         },
+        onOpenMapClick = { pickup ->
+            val label = Uri.encode(pickup.address)
+            val uri = Uri.parse("geo:${pickup.latitude},${pickup.longitude}?q=${pickup.latitude},${pickup.longitude}($label)")
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        },
         onMarkReadyClick = viewModel::onMarkReadyClick,
         onCodeInputChange = viewModel::onCodeInputChange,
         onValidateClick = viewModel::onValidateClick,

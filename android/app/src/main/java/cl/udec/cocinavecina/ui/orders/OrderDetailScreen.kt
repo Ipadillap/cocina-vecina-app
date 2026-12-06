@@ -63,6 +63,8 @@ import cl.udec.cocinavecina.data.network.OrderView
 import cl.udec.cocinavecina.data.network.PickupDetailsView
 import cl.udec.cocinavecina.ui.common.Format
 import cl.udec.cocinavecina.ui.theme.CocinaVecinaTheme
+import cl.udec.cocinavecina.location.Coordinate
+import cl.udec.cocinavecina.ui.explore.OffersMap
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -75,6 +77,7 @@ fun OrderDetailScreen(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onCallClick: (phone: String) -> Unit,
+    onOpenMapClick: (pickup: PickupDetailsView) -> Unit,
     onMarkReadyClick: () -> Unit,
     onCodeInputChange: (code: String) -> Unit,
     onValidateClick: () -> Unit,
@@ -107,7 +110,7 @@ fun OrderDetailScreen(
                     Header(state, order)
                     StepProgress(state)
                     if (state.isBuyer) {
-                        BuyerContent(state, order, onCallClick)
+                        BuyerContent(state, order, onCallClick, onOpenMapClick)
                     } else {
                         SellerContent(state, order, onMarkReadyClick, onCodeInputChange, onValidateClick, onScanClick)
                     }
@@ -234,6 +237,7 @@ private fun BuyerContent(
     state: OrderDetailUiState,
     order: OrderView,
     onCallClick: (String) -> Unit,
+    onOpenMapClick: (PickupDetailsView) -> Unit,
 ) {
     if (state.isInProgress) {
         CodeCard(state, order)
@@ -242,7 +246,7 @@ private fun BuyerContent(
         InfoStrip(Icons.Filled.CheckCircle, "¡Listo! Retiraste tu pedido. Que lo disfrutes.", highlighted = false)
     }
     state.pickup?.takeIf { state.isPickupUnlocked }?.let { pickup ->
-        UnlockedCard(pickup, onCallClick)
+        UnlockedCard(pickup, onCallClick, onOpenMapClick)
     }
     if (state.isInProgress) {
         InfoStrip(
@@ -305,6 +309,7 @@ private fun CodeCard(
 private fun UnlockedCard(
     pickup: PickupDetailsView,
     onCallClick: (String) -> Unit,
+    onOpenMapClick: (PickupDetailsView) -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -316,7 +321,44 @@ private fun UnlockedCard(
                 Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
                 Text("Desbloqueado para ti", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             }
-            DetailRow(Icons.Filled.Place, "Dirección", pickup.address)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(160.dp)
+                    .clip(RoundedCornerShape(12.dp)),
+            ) {
+                OffersMap(
+                    center = Coordinate(pickup.latitude, pickup.longitude),
+                    zoom = 16.0,
+                    offers = emptyList(),
+                    onOfferClick = {},
+                    modifier = Modifier.fillMaxSize(),
+                    interactive = false,
+                )
+                Text(
+                    "© OpenStreetMap",
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { DetailRow(Icons.Filled.Place, "Dirección", pickup.address) }
+                OutlinedButton(
+                    onClick = { onOpenMapClick(pickup) },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                ) {
+                    Icon(Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("Abrir mapa", modifier = Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold)
+                }
+            }
             pickup.instructions?.takeIf { it.isNotBlank() }?.let {
                 DetailRow(Icons.Filled.Info, "Indicaciones", it)
             }
@@ -617,7 +659,7 @@ private fun previewState(
 @Composable
 private fun OrderDetailBuyerPreview() {
     CocinaVecinaTheme {
-        OrderDetailScreen(previewState(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        OrderDetailScreen(previewState(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }
 
@@ -625,6 +667,6 @@ private fun OrderDetailBuyerPreview() {
 @Composable
 private fun OrderDetailSellerPreview() {
     CocinaVecinaTheme {
-        OrderDetailScreen(previewState(userId = 2, status = READY_STATUS), {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        OrderDetailScreen(previewState(userId = 2, status = READY_STATUS), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }
