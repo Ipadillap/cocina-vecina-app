@@ -14,6 +14,7 @@ import cl.udec.cocinavecina.data.network.NewPickupPoint
 import cl.udec.cocinavecina.data.network.NewPurchaseRequest
 import cl.udec.cocinavecina.data.network.NewReport
 import cl.udec.cocinavecina.data.network.OfferUnderReview
+import cl.udec.cocinavecina.data.network.NewRating
 import cl.udec.cocinavecina.data.network.OfferView
 import cl.udec.cocinavecina.data.network.OrderView
 import cl.udec.cocinavecina.data.network.PickupDetailsView
@@ -58,7 +59,17 @@ class FakeCocinaVecinaApi(
 ) : CocinaVecinaApi {
     private data class FakeRequest(val buyerId: Long, val view: PurchaseRequestView)
 
-    private data class FakeOrder(val view: OrderView, val code: String? = null)
+    private data class FakeOrder(
+        private val data: OrderView,
+        val code: String? = null,
+        val codeAttempts: Int = 0,
+        val codeIssues: Int = 0,
+    ) {
+        // Como el backend: el código deja de estar vigente si nunca se emitió o tras 5 intentos fallidos.
+        val view: OrderView get() = data.copy(codeActive = code != null)
+
+        fun withView(view: OrderView) = copy(data = view)
+    }
 
     private val mutex = Mutex()
     private val users = FakeSeed.users().toMutableList()
@@ -78,7 +89,7 @@ class FakeCocinaVecinaApi(
                         id = 1L,
                         offerId = 1L,
                         portions = 1,
-                        rounds = 1,
+                        rounds = 0,
                         currentPrice = 4000,
                         currentParty = BUYER,
                         turn = SELLER,
@@ -95,7 +106,7 @@ class FakeCocinaVecinaApi(
                         id = 3L,
                         offerId = 2L,
                         portions = 1,
-                        rounds = 1,
+                        rounds = 0,
                         currentPrice = 3500,
                         currentParty = BUYER,
                         turn = SELLER,
@@ -140,6 +151,7 @@ class FakeCocinaVecinaApi(
                     buyerName = "Camila",
                 ),
                 code = SEEDED_ORDER_CODE,
+                codeIssues = 1,
             )
     }
 
@@ -306,7 +318,7 @@ class FakeCocinaVecinaApi(
                     id = nextId(requests.map { it.view.id }),
                     offerId = offerId,
                     portions = s.portions,
-                    rounds = 1,
+                    rounds = 0,
                     currentPrice = price,
                     currentParty = BUYER,
                     turn = SELLER,
@@ -394,8 +406,11 @@ class FakeCocinaVecinaApi(
         respond {
             val order = findOrder(id)
             if (requireUser().id != order.view.buyerId) fail(403, "Solo quien compra puede generar el código.")
+            if (order.view.status !in IN_PROGRESS_ORDER) fail(409, "El pedido ya no está en curso.")
+            if (order.code == null && order.codeIssues >= MAX_CODE_ISSUES) fail(409, "Se alcanzó el máximo de códigos emitidos para este pedido")
             val code = order.code ?: Random.nextInt(100_000, 1_000_000).toString()
-            replaceOrder(order.copy(code = code))
+            val issues = if (order.code == null) order.codeIssues + 1 else order.codeIssues
+            replaceOrder(order.copy(code = code, codeAttempts = 0, codeIssues = issues))
             CodeView(id, code, order.view.windowEnd)
         }
 
@@ -404,7 +419,7 @@ class FakeCocinaVecinaApi(
             val order = findOrder(id)
             if (requireUser().id != order.view.sellerId) fail(403, "Solo quien vende puede marcar el pedido como listo.")
             if (order.view.status != "ACCEPTED") fail(422, "El pedido no se puede marcar como listo.")
-            replaceOrder(order.copy(view = order.view.copy(status = "READY_FOR_PICKUP", readyAt = Instant.now().toString()))).view
+            replaceOrder(order.withView(order.view.copy(status = "READY_FOR_PICKUP", readyAt = Instant.now().toString()))).view
         }
 
     override suspend fun validateDelivery(
@@ -415,9 +430,17 @@ class FakeCocinaVecinaApi(
             val order = findOrder(id)
             if (requireUser().id != order.view.sellerId) fail(403, "Solo quien vende puede validar la entrega.")
             if (order.view.status != "READY_FOR_PICKUP") fail(422, "Primero marca el pedido como listo para retiro.")
-            if (order.code == null) fail(422, "Quien compra aún no ha generado su código de entrega.")
-            if (order.code != v.code.trim()) fail(422, "El código no coincide.")
-            replaceOrder(order.copy(view = order.view.copy(status = "DELIVERED", deliveredAt = Instant.now().toString()))).view
+            if (order.code == null) fail(409, "No hay un código vigente; el comprador debe emitir uno nuevo")
+            if (order.code != v.code.trim()) {
+                val attempts = order.codeAttempts + 1
+                if (attempts >= MAX_CODE_ATTEMPTS) {
+                    replaceOrder(order.copy(code = null, codeAttempts = attempts))
+                    fail(422, "Código incorrecto. Se agotaron los intentos y el código quedó invalidado")
+                }
+                replaceOrder(order.copy(codeAttempts = attempts))
+                fail(422, "Código incorrecto. Intentos restantes: ${MAX_CODE_ATTEMPTS - attempts}")
+            }
+            replaceOrder(order.withView(order.view.copy(status = "DELIVERED", deliveredAt = Instant.now().toString()))).view
         }
 
     override suspend fun cancel(
@@ -427,7 +450,19 @@ class FakeCocinaVecinaApi(
         respond {
             val order = findOrder(id)
             if (order.view.status != "ACCEPTED") fail(422, "El pedido ya no se puede cancelar.")
-            replaceOrder(order.copy(view = order.view.copy(status = "CANCELLED"))).view
+            replaceOrder(order.withView(order.view.copy(status = "CANCELLED"))).view
+        }
+
+    override suspend fun rateOrder(
+        id: Long,
+        r: NewRating,
+    ): Response<Unit> =
+        respond {
+            val order = findOrder(id)
+            if (requireUser().id != order.view.buyerId) fail(403, "Solo quien compra puede calificar el pedido.")
+            if (order.view.status != "DELIVERED") fail(409, "Solo puedes calificar un pedido entregado.")
+            if (r.score !in 1..5) fail(422, "La calificación debe estar entre 1 y 5.")
+            Response.success(Unit)
         }
 
     override suspend fun pickupDetails(id: Long): PickupDetailsView =
@@ -617,10 +652,11 @@ class FakeCocinaVecinaApi(
         requireTurn(request)
         val offer = findOffer(request.view.offerId)
         if (price < offer.minPrice || price > offer.basePrice) fail(422, "El precio debe estar entre el mínimo y el precio base.")
-        if (party == BUYER && request.view.rounds >= MAX_ROUNDS) fail(422, "Se alcanzó el máximo de rondas de negociación.")
+        // Igual que el backend: `rounds` cuenta las contraofertas de quien vende y ninguna parte propone tras la 3.ª.
+        if (request.view.rounds >= MAX_ROUNDS) fail(422, "Se alcanzó el máximo de rondas de negociación.")
         return updateRequest(request) {
             it.copy(
-                rounds = if (party == BUYER) it.rounds + 1 else it.rounds,
+                rounds = if (party == SELLER) it.rounds + 1 else it.rounds,
                 currentPrice = price,
                 currentParty = party,
                 turn = if (party == BUYER) SELLER else BUYER,
@@ -725,6 +761,8 @@ class FakeCocinaVecinaApi(
         const val MODERATOR = "MODERATOR"
         const val ACTIVE = "ACTIVE"
         const val MAX_ROUNDS = 3
+        const val MAX_CODE_ATTEMPTS = 5
+        const val MAX_CODE_ISSUES = 2
         const val CENTER_LATITUDE = -36.8270
         const val CENTER_LONGITUDE = -73.0503
         const val ZONE_DEGREES = 0.0036
