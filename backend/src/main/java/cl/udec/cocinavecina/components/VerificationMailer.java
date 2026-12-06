@@ -13,13 +13,16 @@ import org.springframework.stereotype.Component;
 public class VerificationMailer {
     private final ObjectProvider<JavaMailSender> mailSender;
     private final String publicUrl;
+    private final String from;
 
     public VerificationMailer(
         ObjectProvider<JavaMailSender> mailSender,
-        @Value("${cocinavecina.public-url}") String publicUrl
+        @Value("${cocinavecina.public-url}") String publicUrl,
+        @Value("${cocinavecina.mail.from}") String from
     ) {
         this.mailSender = mailSender;
         this.publicUrl = publicUrl;
+        this.from = from;
     }
 
     public void send(String destination, String token) {
@@ -52,6 +55,7 @@ public class VerificationMailer {
             return;
         }
         final SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
         message.setTo(destination);
         message.setSubject(subject);
         message.setText(text);
