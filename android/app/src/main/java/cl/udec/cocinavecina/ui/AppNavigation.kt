@@ -10,14 +10,19 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,6 +111,9 @@ private fun MainScaffold(
 ) {
     val nav = rememberNavController()
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var unreadEventsCount by rememberSaveable { mutableIntStateOf(0) }
+
     val logout: () -> Unit = {
         scope.launch {
             container.events.disconnect()
@@ -131,10 +139,22 @@ private fun MainScaffold(
             if (session.isSeller) add(Destination(SELL_ROUTE, "Vender", Icons.Filled.Add))
             add(Destination(ACCOUNT_ROUTE, "Cuenta", Icons.Filled.Person))
         }
+
     LaunchedEffect(session.userId) {
         container.events.connect()
         container.registerPush()
+        container.events.events.collect { event ->
+            unreadEventsCount++
+            val message =
+                when (event.entity) {
+                    "purchase_request" -> "Nueva actualización en tus solicitudes"
+                    "order" -> "Cambio de estado en el pedido #${event.entityId}"
+                    else -> "Nueva notificación disponible"
+                }
+            snackbarHostState.showSnackbar(message)
+        }
     }
+
     val verificationVersion by container.verification.successCount.collectAsStateWithLifecycle()
     val currentEntry by nav.currentBackStackEntryAsState()
     val selectedTab =
@@ -143,19 +163,33 @@ private fun MainScaffold(
         }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             NavigationBar {
                 destinations.forEach { d ->
                     NavigationBarItem(
                         selected = selectedTab == d.route,
                         onClick = {
+                            if (d.route == ORDERS_ROUTE || d.route == SELL_ROUTE) {
+                                unreadEventsCount = 0
+                            }
                             if (d.route == selectedTab) {
                                 nav.popBackStack(d.route, inclusive = false)
                             } else {
                                 nav.openTab(d.route)
                             }
                         },
-                        icon = { Icon(d.icon, contentDescription = null) },
+                        icon = {
+                            if (d.route == ORDERS_ROUTE && unreadEventsCount > 0) {
+                                BadgedBox(
+                                    badge = { Badge { Text("$unreadEventsCount") } },
+                                ) {
+                                    Icon(d.icon, contentDescription = null)
+                                }
+                            } else {
+                                Icon(d.icon, contentDescription = null)
+                            }
+                        },
                         label = { Text(d.title) },
                     )
                 }

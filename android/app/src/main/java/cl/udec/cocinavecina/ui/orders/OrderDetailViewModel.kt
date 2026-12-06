@@ -27,6 +27,7 @@ class OrderDetailViewModel(
     private val markReady: suspend (orderId: Long) -> Result<OrderView>,
     private val validateDelivery: suspend (orderId: Long, code: String) -> Result<OrderView>,
     private val cancelOrder: suspend (orderId: Long, reason: String) -> Result<OrderView>,
+    private val rateOrder: (suspend (orderId: Long, score: Int, comment: String?) -> Result<Unit>)? = null,
     private val clock: () -> Instant = Instant::now,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(OrderDetailUiState(userId = userId, now = clock()))
@@ -84,6 +85,31 @@ class OrderDetailViewModel(
         if (trimmed.isEmpty() || !mutableState.value.canCancel) return
         mutableState.update { it.copy(isCancelDialogVisible = false) }
         act(OrderAction.CANCEL) { cancelOrder(orderId, trimmed) }
+    }
+
+    fun onRatingScoreChange(score: Int) {
+        mutableState.update { it.copy(ratingScore = score, ratingError = null) }
+    }
+
+    fun onRatingCommentChange(comment: String) {
+        mutableState.update { it.copy(ratingComment = comment.take(MAX_REASON_LENGTH), ratingError = null) }
+    }
+
+    fun onSubmitRatingClick() {
+        val current = mutableState.value
+        val rateFunc = rateOrder ?: return
+        if (current.ratingScore < 1 || current.isRatingBusy || current.isRatingSubmitted) return
+        mutableState.update { it.copy(isRatingBusy = true, ratingError = null) }
+        viewModelScope.launch {
+            val comment = current.ratingComment.trim().ifEmpty { null }
+            val result = safely { rateFunc(orderId, current.ratingScore, comment) }
+            mutableState.update { state ->
+                result.fold(
+                    onSuccess = { state.copy(isRatingBusy = false, isRatingSubmitted = true) },
+                    onFailure = { state.copy(isRatingBusy = false, ratingError = "No se pudo enviar la calificación. Inténtalo de nuevo.") },
+                )
+            }
+        }
     }
 
     private fun act(

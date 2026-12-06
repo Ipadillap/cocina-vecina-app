@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import cl.udec.cocinavecina.data.Repository
 import cl.udec.cocinavecina.data.network.Cancellation
 import cl.udec.cocinavecina.data.network.CodeValidation
+import cl.udec.cocinavecina.data.network.NewRating
 import cl.udec.cocinavecina.data.network.UserEvent
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
@@ -51,6 +52,7 @@ fun OrderDetailRoute(
                             markReady = { id -> repository.call { markReady(id) } },
                             validateDelivery = { id, code -> repository.call { validateDelivery(id, CodeValidation(code)) } },
                             cancelOrder = { id, reason -> repository.call { cancel(id, Cancellation(reason)) } },
+                            rateOrder = { id, score, comment -> repository.call { rateOrder(id, NewRating(score, comment)) }.map {} },
                         )
                     }
                 },
@@ -92,5 +94,8 @@ fun OrderDetailRoute(
         onCancelClick = viewModel::onCancelClick,
         onCancelDismiss = viewModel::onCancelDismiss,
         onCancelConfirm = viewModel::onCancelConfirm,
+        onRatingScoreChange = viewModel::onRatingScoreChange,
+        onRatingCommentChange = viewModel::onRatingCommentChange,
+        onSubmitRatingClick = viewModel::onSubmitRatingClick,
     )
 }

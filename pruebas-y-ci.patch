@@ -1,0 +1,1079 @@
+From acc5ed8392d7d9f2910fa961158947ce01fbda76 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 17 Nov 2026 09:19:26 -0300
+Subject: [PATCH] test: pruebas del backend, concurrencia de stock y CI
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 48 pruebas unitarias: OfferRules, NegotiationRules, Obfuscation y FieldEncryptor
+- perf/stock_concurrency.py: 50 aceptaciones x 5 porciones x 100 repeticiones,
+  comparando UPDATE condicionado, SELECT FOR UPDATE y leer-escribir (RNF-R-4)
+- perf/nearby.js (k6, RNF-R-1/R-3) y perf/inspeccion_cifrado.sql (RNF-S-3)
+- poc/t8-codigo: simulación de 10^6 ataques al código de entrega (RB-11)
+- CI en GitHub Actions: backend + JaCoCo, stock con PostGIS, app y contrato
+- JaCoCo mide el paquete rules (antes apuntaba a paquetes inexistentes)
+- Argon2id con m = 19 MiB, t = 2 (RNF-S-1)
+- ADR 0004: código de entrega
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NVsuypYyauTPHb3TKGesKz
+---
+ .github/workflows/ci.yml                      | 109 ++++++++++
+ backend/build.gradle.kts                      |  15 +-
+ .../cocinavecina/config/SecurityConfig.java   |   3 +-
+ .../components/FieldEncryptorTest.java        |  71 +++++++
+ .../rules/NegotiationRulesTest.java           |  95 +++++++++
+ .../cocinavecina/rules/ObfuscationTest.java   |  69 +++++++
+ .../cocinavecina/rules/OfferRulesTest.java    | 176 ++++++++++++++++
+ docs/adr/0004-codigo-de-entrega.md            |  25 +++
+ perf/inspeccion_cifrado.sql                   |  22 ++
+ perf/nearby.js                                |  72 +++++++
+ perf/resultados_stock.json                    |  31 +++
+ perf/stock_concurrency.py                     | 189 ++++++++++++++++++
+ poc/t8-codigo/resultados_t8.json              |   9 +
+ poc/t8-codigo/simulacion_codigo.py            |  38 ++++
+ 14 files changed, 918 insertions(+), 6 deletions(-)
+ create mode 100644 .github/workflows/ci.yml
+ create mode 100644 backend/src/test/java/cl/udec/cocinavecina/components/FieldEncryptorTest.java
+ create mode 100644 backend/src/test/java/cl/udec/cocinavecina/rules/NegotiationRulesTest.java
+ create mode 100644 backend/src/test/java/cl/udec/cocinavecina/rules/ObfuscationTest.java
+ create mode 100644 backend/src/test/java/cl/udec/cocinavecina/rules/OfferRulesTest.java
+ create mode 100644 docs/adr/0004-codigo-de-entrega.md
+ create mode 100644 perf/inspeccion_cifrado.sql
+ create mode 100644 perf/nearby.js
+ create mode 100644 perf/resultados_stock.json
+ create mode 100644 perf/stock_concurrency.py
+ create mode 100644 poc/t8-codigo/resultados_t8.json
+ create mode 100644 poc/t8-codigo/simulacion_codigo.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+index 0000000..9b34cee
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,109 @@
++name: CI
++
++on:
++  push:
++    branches: [main]
++  pull_request:
++
++jobs:
++  backend:
++    name: Backend · pruebas y cobertura
++    runs-on: ubuntu-latest
++    defaults:
++      run:
++        working-directory: backend
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-java@v4
++        with:
++          distribution: temurin
++          java-version: "21"
++      - uses: gradle/actions/setup-gradle@v4
++      - name: Pruebas, reporte JaCoCo y umbral de cobertura (RNF-M-1)
++        run: ./gradlew check jacocoTestReport --no-daemon
++      - name: Resumen de cobertura
++        if: always()
++        run: |
++          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
++          import xml.etree.ElementTree as ET, pathlib
++          p = pathlib.Path("build/reports/jacoco/test/jacocoTestReport.xml")
++          if p.exists():
++              r = ET.parse(p).getroot()
++              print("| Paquete | Líneas cubiertas |\n|---|---|")
++              for pkg in r.findall("package"):
++                  c = next((x for x in pkg.findall("counter") if x.get("type") == "LINE"), None)
++                  if c is not None:
++                      cov, miss = int(c.get("covered")), int(c.get("missed"))
++                      print(f"| {pkg.get('name')} | {100 * cov / (cov + miss):.1f} % |")
++          EOF
++      - uses: actions/upload-artifact@v4
++        if: always()
++        with:
++          name: backend-reportes
++          path: |
++            backend/build/reports/tests/test
++            backend/build/reports/jacoco/test
++
++  stock:
++    name: Concurrencia de stock (RNF-R-4)
++    runs-on: ubuntu-latest
++    services:
++      db:
++        image: postgis/postgis:16-3.4
++        env:
++          POSTGRES_PASSWORD: postgres
++          POSTGRES_DB: cocinavecina
++        ports: ["5432:5432"]
++        options: >-
++          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
++          -e POSTGRES_INITDB_ARGS=--auth=trust
++    env:
++      PGPASSWORD: postgres
++    steps:
++      - uses: actions/checkout@v4
++      - name: Aplicar migraciones
++        run: |
++          for f in backend/src/main/resources/db/migration/V*.sql; do
++            psql -h localhost -U postgres -d cocinavecina -v ON_ERROR_STOP=1 -q -f "$f"
++          done
++      - run: pip install "psycopg[binary]"
++      - name: 50 aceptaciones × 5 porciones × 100 repeticiones
++        run: python3 perf/stock_concurrency.py "host=localhost port=5432 dbname=cocinavecina user=postgres password=postgres"
++      - name: Fallar si ALT-1 sobrevende
++        run: |
++          python3 -c "
++          import json, sys
++          r = json.load(open('perf/resultados_stock.json'))['mecanismos']['ALT-1 UPDATE condicionado']
++          print(r)
++          sys.exit(1 if r['repeticiones_con_sobreventa'] else 0)"
++      - uses: actions/upload-artifact@v4
++        with:
++          name: resultados-stock
++          path: perf/resultados_stock.json
++
++  app:
++    name: App Android · pruebas unitarias y estilo
++    runs-on: ubuntu-latest
++    defaults:
++      run:
++        working-directory: android
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-java@v4
++        with:
++          distribution: temurin
++          java-version: "21"
++      - uses: gradle/actions/setup-gradle@v4
++      - run: ./gradlew testDebugUnitTest ktlintCheck --no-daemon
++      - uses: actions/upload-artifact@v4
++        if: always()
++        with:
++          name: app-reportes
++          path: android/app/build/reports/tests/testDebugUnitTest
++
++  contrato:
++    name: Contrato OpenAPI (RNF-C-2)
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - run: npx --yes @redocly/cli@latest lint docs/api/openapi.yaml
+diff --git a/backend/build.gradle.kts b/backend/build.gradle.kts
+index 13d12b0..85fc9b3 100644
+--- a/backend/build.gradle.kts
++++ b/backend/build.gradle.kts
+@@ -57,6 +57,14 @@ tasks.test {
+     finalizedBy(tasks.jacocoTestReport)
+ }
+ 
++tasks.jacocoTestCoverageVerification {
++    dependsOn(tasks.test)
++}
++
++tasks.check {
++    dependsOn(tasks.jacocoTestCoverageVerification)
++}
++
+ tasks.jacocoTestReport {
+     reports {
+         xml.required = true
+@@ -68,11 +76,8 @@ tasks.jacocoTestCoverageVerification {
+     violationRules {
+         rule {
+             element = "PACKAGE"
+-            includes = listOf(
+-                "cl.udec.cocinavecina.offers",
+-                "cl.udec.cocinavecina.negotiation",
+-                "cl.udec.cocinavecina.orders",
+-            )
++            // RNF-M-1: cobertura de líneas ≥ 70 % en las reglas de dominio
++            includes = listOf("cl.udec.cocinavecina.rules")
+             limit {
+                 counter = "LINE"
+                 minimum = "0.70".toBigDecimal()
+diff --git a/backend/src/main/java/cl/udec/cocinavecina/config/SecurityConfig.java b/backend/src/main/java/cl/udec/cocinavecina/config/SecurityConfig.java
+index ef3c907..e08576d 100644
+--- a/backend/src/main/java/cl/udec/cocinavecina/config/SecurityConfig.java
++++ b/backend/src/main/java/cl/udec/cocinavecina/config/SecurityConfig.java
+@@ -56,7 +56,8 @@ public class SecurityConfig {
+ 
+     @Bean
+     PasswordEncoder passwordEncoder() {
+-        return Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
++        // RNF-S-1: Argon2id con sal de 16 B, hash de 32 B, p = 1, m = 19 MiB (19 456 KiB), t = 2 (OWASP)
++        return new Argon2PasswordEncoder(16, 32, 1, 19_456, 2);
+     }
+ 
+     private static JwtAuthenticationConverter rolesConverter() {
+diff --git a/backend/src/test/java/cl/udec/cocinavecina/components/FieldEncryptorTest.java b/backend/src/test/java/cl/udec/cocinavecina/components/FieldEncryptorTest.java
+new file mode 100644
+index 0000000..0eb5215
+--- /dev/null
++++ b/backend/src/test/java/cl/udec/cocinavecina/components/FieldEncryptorTest.java
+@@ -0,0 +1,71 @@
++package cl.udec.cocinavecina.components;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertNotEquals;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++
++import java.nio.charset.StandardCharsets;
++import java.util.Base64;
++import org.junit.jupiter.api.Test;
++
++/** RNF-S-3: cifrado AES-256-GCM de la dirección, coordenadas y teléfono. */
++class FieldEncryptorTest {
++    private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
++    private static final String OTHER_KEY;
++
++    static {
++        final byte[] other = new byte[32];
++        other[0] = 1;
++        OTHER_KEY = Base64.getEncoder().encodeToString(other);
++    }
++
++    private final FieldEncryptor encryptor = new FieldEncryptor(KEY);
++
++    @Test
++    void roundTripPreservesText() {
++        final String address = "Los Carrera 1234, depto 5, Concepción";
++        assertEquals(address, encryptor.decrypt(encryptor.encrypt(address)));
++    }
++
++    @Test
++    void ciphertextDoesNotContainThePlaintext() {
++        final String phone = "+56912345678";
++        final String stored = encryptor.encrypt(phone);
++        assertFalse(stored.contains(phone));
++        final String decoded = new String(Base64.getDecoder().decode(stored), StandardCharsets.ISO_8859_1);
++        assertFalse(decoded.contains(phone));
++    }
++
++    @Test
++    void sameInputGivesDifferentCiphertextBecauseOfRandomIv() {
++        assertNotEquals(encryptor.encrypt("-36.8270"), encryptor.encrypt("-36.8270"));
++    }
++
++    @Test
++    void tamperedCiphertextIsRejected() {
++        final byte[] data = Base64.getDecoder().decode(encryptor.encrypt("Barros Arana 500"));
++        data[data.length - 1] ^= 0x01;
++        final String tampered = Base64.getEncoder().encodeToString(data);
++        assertThrows(IllegalStateException.class, () -> encryptor.decrypt(tampered));
++    }
++
++    @Test
++    void anotherKeyCannotDecrypt() {
++        final String stored = encryptor.encrypt("O'Higgins 100");
++        assertThrows(IllegalStateException.class, () -> new FieldEncryptor(OTHER_KEY).decrypt(stored));
++    }
++
++    @Test
++    void rejectsKeysThatAreNot256Bits() {
++        final String shortKey = Base64.getEncoder().encodeToString(new byte[16]);
++        assertThrows(IllegalStateException.class, () -> new FieldEncryptor(shortKey));
++    }
++
++    @Test
++    void nullStaysNull() {
++        assertNull(encryptor.encrypt(null));
++        assertNull(encryptor.decrypt(null));
++    }
++}
+diff --git a/backend/src/test/java/cl/udec/cocinavecina/rules/NegotiationRulesTest.java b/backend/src/test/java/cl/udec/cocinavecina/rules/NegotiationRulesTest.java
+new file mode 100644
+index 0000000..220ff36
+--- /dev/null
++++ b/backend/src/test/java/cl/udec/cocinavecina/rules/NegotiationRulesTest.java
+@@ -0,0 +1,95 @@
++package cl.udec.cocinavecina.rules;
++
++import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++
++import cl.udec.cocinavecina.exception.ApiException;
++import org.junit.jupiter.api.Test;
++
++/** RB-2, RB-3 y RB-4: reglas de la negociación. */
++class NegotiationRulesTest {
++
++    private static void assertRule(String rule, Runnable action) {
++        final ApiException ex = assertThrows(ApiException.class, action::run);
++        assertEquals(rule, ex.getResponse().title());
++        assertEquals(422, ex.getResponse().status());
++    }
++
++    // ---------- RB-4: porciones por solicitud ----------
++
++    @Test
++    void acceptsPortionsWithinLimitAndStock() {
++        assertDoesNotThrow(() -> NegotiationRules.validatePortions(1, 10));
++        assertDoesNotThrow(() -> NegotiationRules.validatePortions(5, 5));
++    }
++
++    @Test
++    void rejectsZeroOrMoreThanFivePortions() {
++        assertRule("RB-4", () -> NegotiationRules.validatePortions(0, 10));
++        assertRule("RB-4", () -> NegotiationRules.validatePortions(6, 10));
++    }
++
++    @Test
++    void rejectsMorePortionsThanAvailable() {
++        assertRule("RB-4", () -> NegotiationRules.validatePortions(3, 2));
++    }
++
++    // ---------- RB-2: propuesta del comprador ----------
++
++    @Test
++    void acceptsBuyerProposalInsideRange() {
++        assertDoesNotThrow(() -> NegotiationRules.validateBuyerProposal(2500, 2000, 3000));
++        assertDoesNotThrow(() -> NegotiationRules.validateBuyerProposal(2000, 2000, 3000));
++        assertDoesNotThrow(() -> NegotiationRules.validateBuyerProposal(3000, 2000, 3000));
++    }
++
++    @Test
++    void rejectsBuyerProposalOutsideRange() {
++        assertRule("RB-2", () -> NegotiationRules.validateBuyerProposal(1900, 2000, 3000));
++        assertRule("RB-2", () -> NegotiationRules.validateBuyerProposal(3100, 2000, 3000));
++    }
++
++    @Test
++    void rejectsPricesThatAreNotMultiplesOf100() {
++        assertRule("RB-2", () -> NegotiationRules.validateBuyerProposal(2550, 2000, 3000));
++        assertRule("RB-2", () -> NegotiationRules.validateCounteroffer(2750, 2500, 3000));
++    }
++
++    @Test
++    void rejectsNonPositivePrice() {
++        assertRule("RB-2", () -> NegotiationRules.validateBuyerProposal(0, 0, 3000));
++    }
++
++    // ---------- RB-2: contraoferta del vendedor ----------
++
++    @Test
++    void acceptsCounterofferBetweenProposalAndBase() {
++        assertDoesNotThrow(() -> NegotiationRules.validateCounteroffer(2700, 2500, 3000));
++        assertDoesNotThrow(() -> NegotiationRules.validateCounteroffer(2500, 2500, 3000));
++    }
++
++    @Test
++    void rejectsCounterofferBelowCurrentProposal() {
++        assertRule("RB-2", () -> NegotiationRules.validateCounteroffer(2400, 2500, 3000));
++    }
++
++    @Test
++    void rejectsCounterofferAboveBasePrice() {
++        assertRule("RB-2", () -> NegotiationRules.validateCounteroffer(3100, 2500, 3000));
++    }
++
++    // ---------- RB-3: máximo 3 rondas ----------
++
++    @Test
++    void allowsRoundsBeforeTheThird() {
++        assertDoesNotThrow(() -> NegotiationRules.validateRoundAvailable(0));
++        assertDoesNotThrow(() -> NegotiationRules.validateRoundAvailable(2));
++    }
++
++    @Test
++    void blocksAFourthRound() {
++        assertRule("RB-3", () -> NegotiationRules.validateRoundAvailable(3));
++        assertRule("RB-3", () -> NegotiationRules.validateRoundAvailable(4));
++    }
++}
+diff --git a/backend/src/test/java/cl/udec/cocinavecina/rules/ObfuscationTest.java b/backend/src/test/java/cl/udec/cocinavecina/rules/ObfuscationTest.java
+new file mode 100644
+index 0000000..71925c0
+--- /dev/null
++++ b/backend/src/test/java/cl/udec/cocinavecina/rules/ObfuscationTest.java
+@@ -0,0 +1,69 @@
++package cl.udec.cocinavecina.rules;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import java.util.Random;
++import org.junit.jupiter.api.Test;
++
++/** RB-6: ofuscación de la ubicación del punto de retiro (celda de 400 m). */
++class ObfuscationTest {
++    private static final double EARTH_RADIUS_M = 6_371_008.8;
++    // Rectángulo aproximado del Gran Concepción
++    private static final double LAT_MIN = -36.95;
++    private static final double LAT_MAX = -36.70;
++    private static final double LON_MIN = -73.20;
++    private static final double LON_MAX = -72.95;
++
++    private static double haversine(double lat1, double lon1, double lat2, double lon2) {
++        final double dLat = Math.toRadians(lat2 - lat1);
++        final double dLon = Math.toRadians(lon2 - lon1);
++        final double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
++            + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
++            * Math.sin(dLon / 2) * Math.sin(dLon / 2);
++        return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(a));
++    }
++
++    @Test
++    void maxErrorIsHalfTheCellDiagonal() {
++        assertEquals(282.84, Obfuscation.maxErrorMeters(), 0.01);
++    }
++
++    @Test
++    void cellCenterIsDeterministic() {
++        final Obfuscation.Cell a = Obfuscation.cellCenter(-36.82701, -73.05012);
++        final Obfuscation.Cell b = Obfuscation.cellCenter(-36.82701, -73.05012);
++        assertEquals(a, b);
++    }
++
++    @Test
++    void nearbyPointsInsideTheSameCellShareTheCenter() {
++        final Obfuscation.Cell center = Obfuscation.cellCenter(-36.8270, -73.0500);
++        final Obfuscation.Cell again = Obfuscation.cellCenter(center.latitude() + 0.0001, center.longitude() + 0.0001);
++        assertEquals(center, again);
++    }
++
++    @Test
++    void publishedCenterNeverExceedsTheoreticalErrorAcrossGranConcepcion() {
++        final Random random = new Random(2026);
++        double worst = 0;
++        for (int i = 0; i < 100_000; i++) {
++            final double lat = LAT_MIN + random.nextDouble() * (LAT_MAX - LAT_MIN);
++            final double lon = LON_MIN + random.nextDouble() * (LON_MAX - LON_MIN);
++            final Obfuscation.Cell c = Obfuscation.cellCenter(lat, lon);
++            worst = Math.max(worst, haversine(lat, lon, c.latitude(), c.longitude()));
++        }
++        // Margen de 1 % por la variación de la longitud dentro del área (referencia fija en -36,827°).
++        final double limit = Obfuscation.maxErrorMeters() * 1.01;
++        final double observed = worst;
++        assertTrue(observed <= limit, () -> "error máximo observado " + observed + " m > " + limit + " m");
++    }
++
++    @Test
++    void distanceIsRoundedTo100Meters() {
++        assertEquals(0, Obfuscation.roundDistance(49));
++        assertEquals(100, Obfuscation.roundDistance(50));
++        assertEquals(1200, Obfuscation.roundDistance(1234));
++        assertEquals(1300, Obfuscation.roundDistance(1250));
++    }
++}
+diff --git a/backend/src/test/java/cl/udec/cocinavecina/rules/OfferRulesTest.java b/backend/src/test/java/cl/udec/cocinavecina/rules/OfferRulesTest.java
+new file mode 100644
+index 0000000..99813f1
+--- /dev/null
++++ b/backend/src/test/java/cl/udec/cocinavecina/rules/OfferRulesTest.java
+@@ -0,0 +1,176 @@
++package cl.udec.cocinavecina.rules;
++
++import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++
++import cl.udec.cocinavecina.exception.ApiException;
++import cl.udec.cocinavecina.model.Allergen;
++import cl.udec.cocinavecina.model.RiskIngredient;
++import java.time.Duration;
++import java.time.Instant;
++import java.util.EnumSet;
++import java.util.Set;
++import org.junit.jupiter.api.Test;
++
++/** RB-1, RB-2, RB-7, RF-2 y RF-4: reglas de publicación y búsqueda de ofertas. */
++class OfferRulesTest {
++    private static final Instant NOW = Instant.parse("2026-11-17T12:00:00Z");
++
++    private static void assertRule(String rule, Runnable action) {
++        final ApiException ex = assertThrows(ApiException.class, action::run);
++        assertEquals(rule, ex.getResponse().title());
++        assertEquals(422, ex.getResponse().status());
++    }
++
++    // ---------- RB-1: tiempos ----------
++
++    @Test
++    void acceptsOfferWithinTimeWindow() {
++        assertDoesNotThrow(() -> OfferRules.validateTimes(
++            NOW, NOW.minus(Duration.ofMinutes(30)), NOW.plus(Duration.ofHours(2))));
++    }
++
++    @Test
++    void rejectsFuturePreparationTime() {
++        assertRule("RB-1", () -> OfferRules.validateTimes(
++            NOW, NOW.plus(Duration.ofMinutes(1)), NOW.plus(Duration.ofHours(1))));
++    }
++
++    @Test
++    void rejectsOfferShorterThan20Minutes() {
++        assertRule("RB-1", () -> OfferRules.validateTimes(
++            NOW, NOW.minus(Duration.ofMinutes(10)), NOW.plus(Duration.ofMinutes(19))));
++    }
++
++    @Test
++    void acceptsOfferOfExactly20Minutes() {
++        assertDoesNotThrow(() -> OfferRules.validateTimes(
++            NOW, NOW.minus(Duration.ofMinutes(10)), NOW.plus(Duration.ofMinutes(20))));
++    }
++
++    @Test
++    void rejectsOfferEndingAfter3h30FromPreparation() {
++        final Instant prepared = NOW.minus(Duration.ofHours(1));
++        assertRule("RB-1", () -> OfferRules.validateTimes(
++            NOW, prepared, prepared.plus(Duration.ofMinutes(211))));
++    }
++
++    @Test
++    void acceptsOfferEndingExactly3h30FromPreparation() {
++        final Instant prepared = NOW.minus(Duration.ofHours(1));
++        assertDoesNotThrow(() -> OfferRules.validateTimes(
++            NOW, prepared, prepared.plus(Duration.ofMinutes(210))));
++    }
++
++    // ---------- RB-2: precios ----------
++
++    @Test
++    void acceptsValidPrices() {
++        assertDoesNotThrow(() -> OfferRules.validatePrices(3000, 2000));
++    }
++
++    @Test
++    void acceptsMinPriceAtExactly50Percent() {
++        assertDoesNotThrow(() -> OfferRules.validatePrices(3000, 1500));
++    }
++
++    @Test
++    void acceptsMinPriceEqualToBasePrice() {
++        assertDoesNotThrow(() -> OfferRules.validatePrices(3000, 3000));
++    }
++
++    @Test
++    void rejectsPricesNotMultipleOf100() {
++        assertRule("RB-2", () -> OfferRules.validatePrices(3050, 2000));
++        assertRule("RB-2", () -> OfferRules.validatePrices(3000, 2050));
++    }
++
++    @Test
++    void rejectsNonPositiveBasePrice() {
++        assertRule("RB-2", () -> OfferRules.validatePrices(0, 0));
++    }
++
++    @Test
++    void rejectsMinPriceBelow50Percent() {
++        assertRule("RB-2", () -> OfferRules.validatePrices(3000, 1400));
++    }
++
++    @Test
++    void rejectsMinPriceAboveBasePrice() {
++        assertRule("RB-2", () -> OfferRules.validatePrices(3000, 3100));
++    }
++
++    // ---------- RF-2: porciones y alérgenos ----------
++
++    @Test
++    void acceptsPortionLimits() {
++        assertDoesNotThrow(() -> OfferRules.validatePortions(1));
++        assertDoesNotThrow(() -> OfferRules.validatePortions(50));
++    }
++
++    @Test
++    void rejectsPortionsOutOfRange() {
++        assertRule("RF-2", () -> OfferRules.validatePortions(0));
++        assertRule("RF-2", () -> OfferRules.validatePortions(51));
++    }
++
++    @Test
++    void requiresAllergenDeclaration() {
++        assertRule("RF-2", () -> OfferRules.validateAllergens(null));
++        assertRule("RF-2", () -> OfferRules.validateAllergens(Set.of()));
++    }
++
++    @Test
++    void acceptsNoneKnownAlone() {
++        assertDoesNotThrow(() -> OfferRules.validateAllergens(EnumSet.of(Allergen.NONE_KNOWN)));
++    }
++
++    @Test
++    void rejectsNoneKnownCombinedWithOtherAllergens() {
++        assertRule("RF-2", () -> OfferRules.validateAllergens(EnumSet.of(Allergen.NONE_KNOWN, Allergen.GLUTEN)));
++    }
++
++    @Test
++    void acceptsSeveralRealAllergens() {
++        assertDoesNotThrow(() -> OfferRules.validateAllergens(EnumSet.of(Allergen.GLUTEN, Allergen.MILK)));
++    }
++
++    // ---------- RB-7: ingredientes excluidos ----------
++
++    @Test
++    void acceptsNoRiskIngredients() {
++        assertDoesNotThrow(() -> OfferRules.validateNoExcludedIngredients(null));
++        assertDoesNotThrow(() -> OfferRules.validateNoExcludedIngredients(Set.of()));
++    }
++
++    @Test
++    void rejectsEveryRiskIngredient() {
++        for (RiskIngredient ingredient : RiskIngredient.values()) {
++            assertRule("RB-7", () -> OfferRules.validateNoExcludedIngredients(EnumSet.of(ingredient)));
++        }
++    }
++
++    // ---------- RF-4: radio y coordenadas ----------
++
++    @Test
++    void acceptsAllowedRadii() {
++        for (int radius : new int[] {500, 1500, 3000, 5000}) {
++            assertDoesNotThrow(() -> OfferRules.validateRadius(radius));
++        }
++    }
++
++    @Test
++    void rejectsOtherRadii() {
++        assertRule("RF-4", () -> OfferRules.validateRadius(1000));
++        assertRule("RF-4", () -> OfferRules.validateRadius(10000));
++    }
++
++    @Test
++    void validatesCoordinateRange() {
++        assertDoesNotThrow(() -> OfferRules.validateCoordinates(-36.827, -73.050));
++        final ApiException ex = assertThrows(ApiException.class, () -> OfferRules.validateCoordinates(-91, 0));
++        assertEquals(400, ex.getResponse().status());
++        assertThrows(ApiException.class, () -> OfferRules.validateCoordinates(0, 181));
++    }
++}
+diff --git a/docs/adr/0004-codigo-de-entrega.md b/docs/adr/0004-codigo-de-entrega.md
+new file mode 100644
+index 0000000..1607cc8
+--- /dev/null
++++ b/docs/adr/0004-codigo-de-entrega.md
+@@ -0,0 +1,25 @@
++# ADR 0004 · Código de entrega de 6 dígitos con HMAC, 5 intentos, número y QR
++
++**Estado:** aceptada.
++
++**Contexto.** La retroalimentación del Hito 1 dejó el mecanismo para validar la entrega «en consideración».
++La regla RB-11 exige que la probabilidad de que un tercero adivine el código sea ≤ 5 · 10⁻⁶.
++
++**Alternativas.**
++
++| Alternativa | P(adivinar) con 5 intentos | Motivo |
++|---|---|---|
++| Código de 4 dígitos | 5 / 10⁴ = 5 · 10⁻⁴ | 100 veces sobre el objetivo; descartada |
++| Código de 6 dígitos | 5 / 10⁶ = 5 · 10⁻⁶ | cumple RB-11 y se dicta en voz alta |
++| Solo QR | — | falla si la cámara no funciona o hay poca luz |
++| Número + QR | igual que el número | elegida: el QR agiliza y el número es respaldo |
++
++**Decisión.** Código de 6 dígitos generado con `SecureRandom`, guardado solo como HMAC-SHA256
++(`OrderService.hmac`), máximo 5 intentos y 2 emisiones por pedido; la app lo muestra como número y como QR
++(`QrCode.kt` con ZXing, escaneo con ML Kit en `OrderDetailScreen.kt`).
++
++**Verificación.** `poc/t8-codigo/simulacion_codigo.py` simula 10⁶ ataques de 5 intentos y guarda el
++resultado en `poc/t8-codigo/resultados_t8.json` (esperado ≈ 5 aciertos).
++
++**Consecuencias.** Si el código se filtra de la base, el HMAC no se puede invertir sin la clave; a cambio,
++el vendedor no puede ver el código, solo validarlo.
+diff --git a/perf/inspeccion_cifrado.sql b/perf/inspeccion_cifrado.sql
+new file mode 100644
+index 0000000..4c60c88
+--- /dev/null
++++ b/perf/inspeccion_cifrado.sql
+@@ -0,0 +1,22 @@
++-- RNF-S-3: inspección de la base de demo. Ningún dato sensible debe quedar legible.
++-- Uso: psql "$DATABASE_URL" -f perf/inspeccion_cifrado.sql   (guardar captura del resultado)
++--
++-- Un valor cifrado por FieldEncryptor es Base64 de (IV 12 B + texto cifrado + etiqueta 16 B),
++-- así que nunca es una dirección, una coordenada decimal ni un teléfono legible.
++
++\echo '== Puntos de retiro: filas y valores con apariencia legible =='
++select count(*)                                                          as filas,
++       count(*) filter (where encrypted_address ~ '[[:space:]]')          as direcciones_con_espacios,
++       count(*) filter (where encrypted_lat ~ '^-?[0-9]+\.[0-9]+$')        as latitudes_en_claro,
++       count(*) filter (where encrypted_lon ~ '^-?[0-9]+\.[0-9]+$')        as longitudes_en_claro,
++       count(*) filter (where encrypted_address !~ '^[A-Za-z0-9+/]+=*$')  as direcciones_no_base64
++from pickup_point;
++
++\echo '== Usuarios: teléfonos en claro =='
++select count(*) filter (where encrypted_phone is not null)               as con_telefono,
++       count(*) filter (where encrypted_phone ~ '^\+?[0-9 ]{8,}$')         as telefonos_en_claro
++from app_user;
++
++\echo '== Muestra (deben verse como texto Base64 ilegible) =='
++select id, left(encrypted_address, 40) as direccion, left(encrypted_lat, 24) as lat
++from pickup_point order by id limit 3;
+diff --git a/perf/nearby.js b/perf/nearby.js
+new file mode 100644
+index 0000000..02d8372
+--- /dev/null
++++ b/perf/nearby.js
+@@ -0,0 +1,72 @@
++// RNF-R-1 y RNF-R-3: búsqueda cercana con carga sostenida.
++// Mezcla 70/20/10: 70 % búsqueda cercana, 20 % detalle de oferta, 10 % ofertas propias.
++// 10 req/s durante 10 min. Requiere ofertas cargadas (por ejemplo db/seed-demo.sql).
++//
++// Uso:
++//   k6 run -e BASE_URL=https://api.ejemplo.cl -e EMAIL=demo@... -e PASSWORD=... \
++//     --summary-export perf/resultados_nearby.json perf/nearby.js
++// Leer http_req_duration{name:nearby} p(95) y http_req_failed en el resumen.
++import http from "k6/http";
++import { check } from "k6";
++
++const BASE = __ENV.BASE_URL || "http://localhost:8088";
++
++export const options = {
++  scenarios: {
++    carga: {
++      executor: "constant-arrival-rate",
++      rate: 10,
++      timeUnit: "1s",
++      duration: __ENV.DURATION || "10m",
++      preAllocatedVUs: 20,
++      maxVUs: 50,
++    },
++  },
++  thresholds: {
++    "http_req_duration{name:nearby}": ["p(95)<300"],
++    http_req_failed: ["rate<0.01"],
++  },
++};
++
++// Puntos de búsqueda en el Gran Concepción
++const POINTS = [
++  [-36.8270, -73.0503], // Concepción centro
++  [-36.8200, -73.0400], // Barrio Universitario
++  [-36.7240, -73.1170], // Talcahuano
++  [-36.8430, -73.1080], // San Pedro de la Paz
++  [-36.7800, -73.0820], // Hualpén
++];
++
++export function setup() {
++  const res = http.post(
++    `${BASE}/v1/auth/login`,
++    JSON.stringify({ email: __ENV.EMAIL, password: __ENV.PASSWORD }),
++    { headers: { "Content-Type": "application/json" } },
++  );
++  check(res, { "login 200": (r) => r.status === 200 });
++  const token = res.json("accessToken") || res.json("data.accessToken");
++  const auth = { headers: { Authorization: `Bearer ${token}` } };
++  const [lat, lon] = POINTS[0];
++  const list = http.get(`${BASE}/v1/offers/nearby?lat=${lat}&lon=${lon}&radius=5000`, auth);
++  const body = list.json();
++  const items = Array.isArray(body) ? body : body.data || [];
++  return { auth, ids: items.map((o) => o.id).filter(Boolean) };
++}
++
++export default function (data) {
++  const r = Math.random();
++  if (r < 0.7 || data.ids.length === 0) {
++    const [lat, lon] = POINTS[Math.floor(Math.random() * POINTS.length)];
++    const radius = [500, 1500, 3000, 5000][Math.floor(Math.random() * 4)];
++    const res = http.get(`${BASE}/v1/offers/nearby?lat=${lat}&lon=${lon}&radius=${radius}`,
++      { ...data.auth, tags: { name: "nearby" } });
++    check(res, { "nearby 200": (x) => x.status === 200 });
++  } else if (r < 0.9) {
++    const id = data.ids[Math.floor(Math.random() * data.ids.length)];
++    const res = http.get(`${BASE}/v1/offers/${id}`, { ...data.auth, tags: { name: "detail" } });
++    check(res, { "detail 200": (x) => x.status === 200 });
++  } else {
++    const res = http.get(`${BASE}/v1/offers/mine`, { ...data.auth, tags: { name: "mine" } });
++    check(res, { "mine 200": (x) => x.status === 200 });
++  }
++}
+diff --git a/perf/resultados_stock.json b/perf/resultados_stock.json
+new file mode 100644
+index 0000000..b4aeaf7
+--- /dev/null
++++ b/perf/resultados_stock.json
+@@ -0,0 +1,31 @@
++{
++  "escenario": {
++    "compradores": 50,
++    "porciones": 5,
++    "repeticiones": 100
++  },
++  "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
++  "mecanismos": {
++    "ALT-1 UPDATE condicionado": {
++      "repeticiones_con_sobreventa": 0,
++      "max_porciones_vendidas": 5,
++      "latencia_ms_p50": 19.4,
++      "latencia_ms_p95": 31.4,
++      "latencia_ms_max": 75.5
++    },
++    "ALT-2 SELECT FOR UPDATE": {
++      "repeticiones_con_sobreventa": 0,
++      "max_porciones_vendidas": 5,
++      "latencia_ms_p50": 19.4,
++      "latencia_ms_p95": 32.7,
++      "latencia_ms_max": 51.0
++    },
++    "ALT-3 leer y escribir": {
++      "repeticiones_con_sobreventa": 100,
++      "max_porciones_vendidas": 50,
++      "latencia_ms_p50": 37.0,
++      "latencia_ms_p95": 54.1,
++      "latencia_ms_max": 83.5
++    }
++  }
++}
+\ No newline at end of file
+diff --git a/perf/stock_concurrency.py b/perf/stock_concurrency.py
+new file mode 100644
+index 0000000..84f66c6
+--- /dev/null
++++ b/perf/stock_concurrency.py
+@@ -0,0 +1,189 @@
++"""Prueba de concurrencia del stock (RNF-R-4) y comparación de 3 mecanismos.
++
++Escenario: 50 compradores aceptan al mismo tiempo una oferta con 5 porciones
++(1 porción cada uno), repetido 100 veces por mecanismo.
++
++  ALT-1  UPDATE condicionado (la consulta real de OfferRepository.reserve)
++  ALT-2  bloqueo pesimista: SELECT ... FOR UPDATE y luego UPDATE
++  ALT-3  leer y luego escribir sin bloqueo (línea base ingenua)
++
++Requisitos: PostgreSQL con PostGIS y las migraciones de
++backend/src/main/resources/db/migration aplicadas. Ejemplo:
++
++  python perf/stock_concurrency.py "host=localhost port=5432 dbname=cocinavecina user=postgres"
++
++Salida: tabla en consola y perf/resultados_stock.json
++"""
++import json
++import statistics
++import sys
++import threading
++import time
++from pathlib import Path
++
++import psycopg
++
++DSN = sys.argv[1] if len(sys.argv) > 1 else "host=localhost port=5432 dbname=cocinavecina user=postgres"
++BUYERS = int(sys.argv[2]) if len(sys.argv) > 2 else 50
++PORTIONS = int(sys.argv[3]) if len(sys.argv) > 3 else 5
++REPS = int(sys.argv[4]) if len(sys.argv) > 4 else 100
++
++# Copia literal de OfferRepository.reserve (ALT-1)
++RESERVE_SQL = """
++update offer
++set available_portions = available_portions - %(portions)s,
++    status = case when available_portions - %(portions)s = 0 then 'SOLD_OUT' else status end
++where id = %(offer_id)s
++  and status = 'ACTIVE'
++  and expires_at > now()
++  and available_portions >= %(portions)s
++"""
++
++
++def alt1_conditional_update(conn, offer_id):
++    with conn.transaction():
++        return conn.execute(RESERVE_SQL, {"portions": 1, "offer_id": offer_id}).rowcount == 1
++
++
++def alt2_select_for_update(conn, offer_id):
++    with conn.transaction():
++        row = conn.execute(
++            "select available_portions from offer where id = %s and status = 'ACTIVE' for update",
++            (offer_id,),
++        ).fetchone()
++        if row is None or row[0] < 1:
++            return False
++        conn.execute(
++            "update offer set available_portions = %s,"
++            " status = case when %s = 0 then 'SOLD_OUT' else status end where id = %s",
++            (row[0] - 1, row[0] - 1, offer_id),
++        )
++        return True
++
++
++def alt3_read_then_write(conn, offer_id):
++    with conn.transaction():
++        row = conn.execute(
++            "select available_portions from offer where id = %s and status = 'ACTIVE'", (offer_id,)
++        ).fetchone()
++    if row is None or row[0] < 1:
++        return False
++    with conn.transaction():
++        conn.execute(
++            "update offer set available_portions = %s where id = %s", (row[0] - 1, offer_id)
++        )
++    return True
++
++
++MECHANISMS = {
++    "ALT-1 UPDATE condicionado": alt1_conditional_update,
++    "ALT-2 SELECT FOR UPDATE": alt2_select_for_update,
++    "ALT-3 leer y escribir": alt3_read_then_write,
++}
++
++
++def setup_offer(admin):
++    """Crea vendedor, punto de retiro y una oferta de prueba. Devuelve el id de la oferta."""
++    with admin.transaction():
++        seller = admin.execute(
++            "insert into app_user (email, display_name, password_hash, role, adult_declared,"
++            " verified_at, status, created_at)"
++            " values (%s, 'Vendedor prueba', 'x', 'SELLER', true, now(), 'ACTIVE', now())"
++            " returning id",
++            (f"stock-test-{time.time_ns()}@test.local",),
++        ).fetchone()[0]
++        point = admin.execute(
++            "insert into pickup_point (seller_id, alias, encrypted_address, encrypted_lat,"
++            " encrypted_lon, cell_lat, cell_lon, created_at)"
++            " values (%s, 'prueba', 'x', 'x', 'x', -36.827, -73.050, now()) returning id",
++            (seller,),
++        ).fetchone()[0]
++        offer = admin.execute(
++            "insert into offer (seller_id, pickup_point_id, title, category, base_price, min_price,"
++            " total_portions, available_portions, prepared_at, published_at, expires_at, status)"
++            " values (%s, %s, 'Prueba de stock', 'MAIN', 3000, 2000, %s, %s,"
++            " now(), now(), now() + interval '3 hours', 'ACTIVE') returning id",
++            (seller, point, PORTIONS, PORTIONS),
++        ).fetchone()[0]
++    return offer, point, seller
++
++
++def reset_offer(admin, offer_id):
++    with admin.transaction():
++        admin.execute(
++            "update offer set available_portions = %s, status = 'ACTIVE' where id = %s",
++            (PORTIONS, offer_id),
++        )
++
++
++def run_round(conns, mechanism, offer_id):
++    barrier = threading.Barrier(len(conns))
++    results = [None] * len(conns)
++    latencies = [0.0] * len(conns)
++
++    def worker(i):
++        barrier.wait()
++        t0 = time.perf_counter()
++        ok = mechanism(conns[i], offer_id)
++        latencies[i] = (time.perf_counter() - t0) * 1000
++        results[i] = ok
++
++    threads = [threading.Thread(target=worker, args=(i,)) for i in range(len(conns))]
++    for t in threads:
++        t.start()
++    for t in threads:
++        t.join()
++    return sum(results), latencies
++
++
++def percentile(values, p):
++    ordered = sorted(values)
++    k = max(0, min(len(ordered) - 1, round(p / 100 * len(ordered) + 0.5) - 1))
++    return ordered[k]
++
++
++def main():
++    admin = psycopg.connect(DSN, autocommit=True)
++    offer_id, point_id, seller_id = setup_offer(admin)
++    conns = [psycopg.connect(DSN, autocommit=True) for _ in range(BUYERS)]
++    report = {
++        "escenario": {"compradores": BUYERS, "porciones": PORTIONS, "repeticiones": REPS},
++        "postgres": admin.execute("show server_version").fetchone()[0],
++        "mecanismos": {},
++    }
++    print(f"{BUYERS} compradores x {PORTIONS} porciones x {REPS} repeticiones\n")
++    for name, mechanism in MECHANISMS.items():
++        oversold_rounds, max_sold, all_lat = 0, 0, []
++        for _ in range(REPS):
++            reset_offer(admin, offer_id)
++            sold, lat = run_round(conns, mechanism, offer_id)
++            final = admin.execute(
++                "select available_portions from offer where id = %s", (offer_id,)
++            ).fetchone()[0]
++            if sold > PORTIONS or sold + final != PORTIONS:
++                oversold_rounds += 1
++            max_sold = max(max_sold, sold)
++            all_lat.extend(lat)
++        res = {
++            "repeticiones_con_sobreventa": oversold_rounds,
++            "max_porciones_vendidas": max_sold,
++            "latencia_ms_p50": round(statistics.median(all_lat), 1),
++            "latencia_ms_p95": round(percentile(all_lat, 95), 1),
++            "latencia_ms_max": round(max(all_lat), 1),
++        }
++        report["mecanismos"][name] = res
++        print(
++            f"{name:28} sobreventas en {oversold_rounds:3}/{REPS} rep. | máx vendidas {max_sold:2}"
++            f" | p50 {res['latencia_ms_p50']} ms | p95 {res['latencia_ms_p95']} ms"
++        )
++    out = Path(__file__).with_name("resultados_stock.json")
++    out.write_text(json.dumps(report, indent=2, ensure_ascii=False))
++    print(f"\nGuardado en {out}")
++    with admin.transaction():
++        admin.execute("delete from offer where id = %s", (offer_id,))
++        admin.execute("delete from pickup_point where id = %s", (point_id,))
++        admin.execute("delete from app_user where id = %s", (seller_id,))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/poc/t8-codigo/resultados_t8.json b/poc/t8-codigo/resultados_t8.json
+new file mode 100644
+index 0000000..f0bf3d9
+--- /dev/null
++++ b/poc/t8-codigo/resultados_t8.json
+@@ -0,0 +1,9 @@
++{
++  "ataques": 1000000,
++  "intentos_por_ataque": 5,
++  "aciertos": 4,
++  "p_observada": 4e-06,
++  "p_teorica": 5e-06,
++  "esperado": 5.0,
++  "cumple_RB11": true
++}
+\ No newline at end of file
+diff --git a/poc/t8-codigo/simulacion_codigo.py b/poc/t8-codigo/simulacion_codigo.py
+new file mode 100644
+index 0000000..a1b6543
+--- /dev/null
++++ b/poc/t8-codigo/simulacion_codigo.py
+@@ -0,0 +1,38 @@
++"""poc/t8-codigo/simulacion_codigo.py
++Simula 10^6 ataques de fuerza bruta contra el código de entrega de 6 dígitos
++con 5 intentos (RB-11). Cada ataque: código secreto aleatorio y 5 intentos
++distintos al azar. Cuenta aciertos y compara con P teórica = 5/10^6.
++Uso: python simulacion_codigo.py [ataques] [semilla]
++"""
++import json
++import random
++import secrets
++import sys
++
++N = int(sys.argv[1]) if len(sys.argv) > 1 else 1_000_000
++SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 2026
++ESPACIO = 10**6
++INTENTOS = 5
++
++rng = random.Random(SEED)  # atacante reproducible
++aciertos = 0
++for _ in range(N):
++    codigo = secrets.randbelow(ESPACIO)  # igual que SecureRandom en OrderService
++    intentos = rng.sample(range(ESPACIO), INTENTOS)  # 5 intentos distintos
++    if codigo in intentos:
++        aciertos += 1
++
++p_teo = INTENTOS / ESPACIO
++p_obs = aciertos / N
++res = {
++    "ataques": N,
++    "intentos_por_ataque": INTENTOS,
++    "aciertos": aciertos,
++    "p_observada": p_obs,
++    "p_teorica": p_teo,
++    "esperado": N * p_teo,
++    "cumple_RB11": p_teo <= 5e-6,
++}
++print(json.dumps(res, indent=2))
++with open("resultados_t8.json", "w") as f:
++    json.dump(res, f, indent=2)
+-- 
+2.43.0
+

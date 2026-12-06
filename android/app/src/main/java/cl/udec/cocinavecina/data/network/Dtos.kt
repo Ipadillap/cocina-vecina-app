@@ -189,6 +189,9 @@ data class PickupDetailsView(
 data class NewReport(val reason: String, val detail: String? = null)
 
 @Serializable
+data class NewRating(val score: Int, val comment: String? = null)
+
+@Serializable
 data class ReportView(val reason: String, val detail: String? = null, val createdAt: String)
 
 @Serializable

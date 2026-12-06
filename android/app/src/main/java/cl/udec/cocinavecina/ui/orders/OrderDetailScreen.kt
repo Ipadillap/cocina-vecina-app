@@ -85,6 +85,9 @@ fun OrderDetailScreen(
     onCancelClick: () -> Unit,
     onCancelDismiss: () -> Unit,
     onCancelConfirm: (reason: String) -> Unit,
+    onRatingScoreChange: (Int) -> Unit = {},
+    onRatingCommentChange: (String) -> Unit = {},
+    onSubmitRatingClick: () -> Unit = {},
 ) {
     val order = state.order
     Column(
@@ -110,7 +113,15 @@ fun OrderDetailScreen(
                     Header(state, order)
                     StepProgress(state)
                     if (state.isBuyer) {
-                        BuyerContent(state, order, onCallClick, onOpenMapClick)
+                        BuyerContent(
+                            state = state,
+                            order = order,
+                            onCallClick = onCallClick,
+                            onOpenMapClick = onOpenMapClick,
+                            onRatingScoreChange = onRatingScoreChange,
+                            onRatingCommentChange = onRatingCommentChange,
+                            onSubmitRatingClick = onSubmitRatingClick,
+                        )
                     } else {
                         SellerContent(state, order, onMarkReadyClick, onCodeInputChange, onValidateClick, onScanClick)
                     }
@@ -238,12 +249,21 @@ private fun BuyerContent(
     order: OrderView,
     onCallClick: (String) -> Unit,
     onOpenMapClick: (PickupDetailsView) -> Unit,
+    onRatingScoreChange: (Int) -> Unit,
+    onRatingCommentChange: (String) -> Unit,
+    onSubmitRatingClick: () -> Unit,
 ) {
     if (state.isInProgress) {
         CodeCard(state, order)
     }
     if (order.status == DELIVERED_STATUS) {
         InfoStrip(Icons.Filled.CheckCircle, "¡Listo! Retiraste tu pedido. Que lo disfrutes.", highlighted = false)
+        RatingCard(
+            state = state,
+            onRatingScoreChange = onRatingScoreChange,
+            onRatingCommentChange = onRatingCommentChange,
+            onSubmitRatingClick = onSubmitRatingClick,
+        )
     }
     state.pickup?.takeIf { state.isPickupUnlocked }?.let { pickup ->
         UnlockedCard(pickup, onCallClick, onOpenMapClick)
@@ -255,6 +275,93 @@ private fun BuyerContent(
             highlighted = true,
         )
         InfoStrip(Icons.Filled.ShoppingCart, "Pagas ${Format.pesos(state.total)} en persona, al retirar", highlighted = false)
+    }
+}
+
+@Composable
+private fun RatingCard(
+    state: OrderDetailUiState,
+    onRatingScoreChange: (Int) -> Unit,
+    onRatingCommentChange: (String) -> Unit,
+    onSubmitRatingClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (state.isRatingSubmitted) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.tertiary,
+                    )
+                    Text(
+                        text = "¡Gracias por calificar a ${state.sellerName}! ⭐ ${state.ratingScore}/5",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            } else {
+                Text(
+                    text = "Califica a ${state.sellerName}",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "¿Qué tal estuvo la comida y la atención?",
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    (1..5).forEach { star ->
+                        val isSelected = star <= state.ratingScore
+                        TextButton(
+                            onClick = { onRatingScoreChange(star) },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Text(
+                                text = if (isSelected) "★" else "☆",
+                                fontSize = 28.sp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = state.ratingComment,
+                    onValueChange = onRatingCommentChange,
+                    label = { Text("Comentario opcional") },
+                    singleLine = false,
+                    maxLines = 3,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                state.ratingError?.let { error ->
+                    Text(error, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                }
+                PrimaryActionButton(
+                    text = "Enviar calificación",
+                    isBusy = state.isRatingBusy,
+                    enabled = state.ratingScore > 0 && !state.isRatingBusy,
+                    onClick = onSubmitRatingClick,
+                )
+            }
+        }
     }
 }
 

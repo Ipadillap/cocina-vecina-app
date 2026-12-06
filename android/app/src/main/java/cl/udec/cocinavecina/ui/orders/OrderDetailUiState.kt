@@ -33,6 +33,11 @@ data class OrderDetailUiState(
     val pendingAction: OrderAction? = null,
     val actionError: String? = null,
     val isCancelDialogVisible: Boolean = false,
+    val ratingScore: Int = 0,
+    val ratingComment: String = "",
+    val isRatingSubmitted: Boolean = false,
+    val isRatingBusy: Boolean = false,
+    val ratingError: String? = null,
 ) {
     val isBuyer: Boolean
         get() = order?.buyerId == userId

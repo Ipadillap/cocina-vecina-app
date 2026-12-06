@@ -148,6 +148,12 @@ interface CocinaVecinaApi {
         @Body c: Cancellation,
     ): OrderView
 
+    @POST("v1/orders/{id}/rating")
+    suspend fun rateOrder(
+        @Path("id") id: Long,
+        @Body r: NewRating,
+    ): Response<Unit>
+
     @GET("v1/orders/{id}/pickup")
     suspend fun pickupDetails(
         @Path("id") id: Long,
