@@ -70,6 +70,26 @@ public final class Auth {
     ) {
     }
 
+    public record ForgotPasswordRequest(
+        @NotBlank
+        @Email
+        String email
+    ) {
+    }
+
+    public record ResetPasswordRequest(
+        @NotBlank
+        String token,
+        @NotBlank(message = "La contraseña no puede estar vacía.")
+        @Pattern(
+            regexp = PASSWORD_REGEX,
+            message = "El formato de la contraseña no es correcto: entre 10 y 128 caracteres, sin espacios, con "
+                + "mayúscula, minúscula, número y uno de @#$%^&+=!"
+        )
+        String password
+    ) {
+    }
+
     public record RefreshRequest(
         @NotBlank
         String refreshToken

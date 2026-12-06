@@ -62,7 +62,7 @@ public class RefreshTokenService {
         if (!current.getExpiresAt().isAfter(now)) {
             throw ApiException.unauthorized(INVALID);
         }
-        if (user.getStatus() == AccountStatus.SUSPENDED || user.getStatus() == AccountStatus.DELETED) {
+        if (user.getStatus() != AccountStatus.ACTIVE) {
             tokens.revokeFamily(current.getFamilyId(), now);
             throw ApiException.forbidden("La cuenta no está activa");
         }

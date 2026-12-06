@@ -6,6 +6,7 @@ import java.time.Instant;
 
 public record NearbyOfferView(
     long id,
+    String seller,
     String title,
     Category category,
     String photoUrl,

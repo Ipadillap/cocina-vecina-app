@@ -30,6 +30,11 @@ public class VerificationToken {
     @Column(name = "token", nullable = false, length = 64)
     private String token;
 
+    @Size(max = 20)
+    @NotNull
+    @Column(name = "purpose", nullable = false, length = 20)
+    private String purpose;
+
     @NotNull
     @Column(name = "expires_at", nullable = false)
     private OffsetDateTime expiresAt;

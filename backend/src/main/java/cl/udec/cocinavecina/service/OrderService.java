@@ -160,6 +160,7 @@ public class OrderService {
             audit.log(userId, "DELIVERY_CODE_FAILED", "order", orderId);
             if (attempts >= MAX_CODE_ATTEMPTS) {
                 order.setCodeHmac(null);
+                notifyParties(order, "DELIVERY_CODE_INVALIDATED");
                 throw ApiException.rule(
                     "RF-15",
                     "Código incorrecto. Se agotaron los intentos y el código quedó invalidado"
@@ -252,7 +253,8 @@ public class OrderService {
             o.getReadyAt() == null ? null : o.getReadyAt().toInstant(),
             o.getDeliveredAt() == null ? null : o.getDeliveredAt().toInstant(),
             o.getWindowEnd().toInstant(),
-            o.getBuyer().getDisplayName()
+            o.getBuyer().getDisplayName(),
+            o.getCodeHmac() != null
         );
     }
 }

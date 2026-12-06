@@ -1,6 +1,7 @@
 package cl.udec.cocinavecina.service;
 
 import cl.udec.cocinavecina.components.FieldEncryptor;
+import cl.udec.cocinavecina.dto.AccountDeletionView;
 import cl.udec.cocinavecina.dto.AccountExport;
 import cl.udec.cocinavecina.dto.AccountView;
 import cl.udec.cocinavecina.exception.ApiException;
@@ -112,11 +113,14 @@ public class AppUserService {
         );
     }
 
+    /**
+     * Devuelve null si la cuenta quedó eliminada; si hay pedidos en curso, la eliminación queda pendiente.
+     */
     @Transactional
-    public boolean delete(Long userId) {
+    public AccountDeletionView delete(Long userId) {
         final AppUser user = get(userId);
         if (user.getStatus() == AccountStatus.DELETED) {
-            return true;
+            return null;
         }
         if (orders.hasActiveOrders(userId)) {
             if (user.getDeletionRequestedAt() == null) {
@@ -128,10 +132,14 @@ public class AppUserService {
             }
             offers.closeAllBySeller(userId);
             purchaseRequests.cancelOpenByBuyer(userId, "Cuenta en eliminación");
-            return false;
+            return new AccountDeletionView(
+                AccountStatus.PENDING_DELETION,
+                user.getDeletionRequestedAt().toInstant(),
+                "Tu cuenta se eliminará sola cuando termines o canceles tus pedidos en curso"
+            );
         }
         anonymize(user);
-        return true;
+        return null;
     }
 
     @Transactional

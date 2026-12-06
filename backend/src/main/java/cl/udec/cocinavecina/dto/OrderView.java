@@ -14,6 +14,7 @@ public record OrderView(
     Instant readyAt,
     Instant deliveredAt,
     Instant windowEnd,
-    String buyerName
+    String buyerName,
+    boolean codeActive
 ) {
 }

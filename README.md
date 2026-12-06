@@ -91,6 +91,7 @@ El worker es la misma imagen con `SPRING_PROFILES_ACTIVE=worker` (sin servidor w
 | Variable | Uso |
 |---|---|
 | `PUBLIC_URL` | URL pública de la API (enlace de verificación) |
+| `ANDROID_PACKAGE_NAME`, `ANDROID_SHA256_FINGERPRINTS` | Paquete y huellas SHA-256 (separadas por coma) de la clave de firma de la app; se publican en `/.well-known/assetlinks.json` para que el enlace de verificación abra la app |
 | `TEAM_CONTACT` | Correo de contacto que exige la política de uso de Nominatim |
 | `DB_PASSWORD` | Clave de la base (la usan `db`, `api` y `worker`) |
 | `JWT_SECRET`, `ENCRYPTION_KEY`, `CODE_HMAC_KEY` | Firma de tokens, cifrado AES-256-GCM y HMAC del código de entrega |
@@ -139,8 +140,9 @@ worker) las tareas corren en ese proceso.
 Pendiente, en orden sugerido:
 
 1. **MFA (TOTP)** para moderadores (RNF-S-1).
-2. **Push real (RF-11):** implementar el envío con Firebase Admin SDK y agregar `app/google-services.json`
-   (no se versiona) desde la consola de Firebase.
+2. **Push real (RF-11):** hoy solo se guardan los tokens FCM (`DeviceService`) y no existe ningún emisor; las
+   notificaciones llegan únicamente por WebSocket. Implementar el envío con Firebase Admin SDK (service account
+   por variable de entorno) y agregar `app/google-services.json` (no se versiona) desde la consola de Firebase.
 3. **Límites de abuso (RNF-S-5):** 10 propuestas por hora por comprador y 3 reenvíos de verificación por hora.
 4. **Retención (§5.1):** anonimizar actividad con más de 12 meses y limpiar fotos subidas sin oferta.
 5. Activar los controles estrictos (RNF-M-2): `./gradlew spotlessApply` y `ktlintFormat`, luego

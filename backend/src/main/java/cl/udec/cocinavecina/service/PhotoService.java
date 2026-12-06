@@ -71,6 +71,13 @@ public class PhotoService {
         }
     }
 
+    public void requireOwnedKey(Long userId, String key) {
+        final Matcher matcher = KEY.matcher(key);
+        if (!matcher.matches() || !matcher.group(1).equals(userId.toString())) {
+            throw ApiException.forbidden("La foto no pertenece al vendedor");
+        }
+    }
+
     public void delete(String key) {
         if (key == null || !KEY.matcher(key).matches()) {
             return;

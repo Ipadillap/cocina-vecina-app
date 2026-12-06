@@ -10,7 +10,7 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 
 public interface VerificationTokenRepository extends JpaRepository<VerificationToken, Long> {
-    Optional<VerificationToken> findByToken(String token);
+    Optional<VerificationToken> findByTokenAndPurpose(String token, String purpose);
 
     @Modifying
     @Query("delete from VerificationToken t where t.expiresAt < :cutoff")

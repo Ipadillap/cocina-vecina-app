@@ -25,6 +25,9 @@ import java.util.List;
 @Service
 public class AuthService {
     private static final Duration LINK_TTL = Duration.ofHours(24);
+    private static final Duration RESET_TTL = Duration.ofHours(1);
+    private static final String EMAIL_VERIFICATION = "EMAIL_VERIFICATION";
+    private static final String PASSWORD_RESET = "PASSWORD_RESET";
 
     private final AppUserRepository users;
     private final VerificationTokenRepository verificationTokens;
@@ -98,6 +101,7 @@ public class AuthService {
         final VerificationToken token = verificationTokens.save(VerificationToken.builder()
             .user(user)
             .token(randomToken())
+            .purpose(EMAIL_VERIFICATION)
             .expiresAt(now.plus(LINK_TTL))
             .build());
 
@@ -109,7 +113,7 @@ public class AuthService {
     @Transactional
     public void verify(String tokenValue) {
         final OffsetDateTime now = OffsetDateTime.now();
-        final VerificationToken token = verificationTokens.findByToken(tokenValue)
+        final VerificationToken token = verificationTokens.findByTokenAndPurpose(tokenValue, EMAIL_VERIFICATION)
             .filter(t -> t.getUsedAt() == null && t.getExpiresAt().isAfter(now))
             .orElseThrow(() -> ApiException.conflict("El enlace no es válido o ya venció"));
         token.setUsedAt(now);
@@ -125,11 +129,49 @@ public class AuthService {
         final AppUser user = users.findByEmail(request.email().trim().toLowerCase())
             .filter(u -> encoder.matches(request.password(), u.getPasswordHash()))
             .orElseThrow(() -> ApiException.unauthorized("Correo o contraseña incorrectos"));
-        if (user.getStatus() == AccountStatus.SUSPENDED || user.getStatus() == AccountStatus.DELETED) {
+        if (user.getStatus() == AccountStatus.PENDING_VERIFICATION) {
+            throw ApiException.forbidden("Debes verificar tu correo antes de iniciar sesión");
+        }
+        if (user.getStatus() != AccountStatus.ACTIVE) {
             throw ApiException.forbidden("La cuenta no está activa");
         }
         audit.log(user.getId(), "LOGIN", "user", user.getId());
         return tokenIssuer.issue(user, refreshTokens.start(user));
+    }
+
+    /**
+     * Responde igual exista o no la cuenta, para no revelar qué correos están registrados.
+     */
+    @Transactional
+    public void forgotPassword(String email) {
+        users.findByEmail(email.trim().toLowerCase())
+            .filter(u -> u.getStatus() == AccountStatus.ACTIVE)
+            .ifPresent(user -> {
+                final VerificationToken token = verificationTokens.save(VerificationToken.builder()
+                    .user(user)
+                    .token(randomToken())
+                    .purpose(PASSWORD_RESET)
+                    .expiresAt(OffsetDateTime.now().plus(RESET_TTL))
+                    .build());
+                mailer.sendPasswordReset(user.getEmail(), token.getToken());
+                audit.log(user.getId(), "PASSWORD_RESET_REQUESTED", "user", user.getId());
+            });
+    }
+
+    @Transactional
+    public void resetPassword(Auth.ResetPasswordRequest request) {
+        final OffsetDateTime now = OffsetDateTime.now();
+        final VerificationToken token = verificationTokens.findByTokenAndPurpose(request.token(), PASSWORD_RESET)
+            .filter(t -> t.getUsedAt() == null && t.getExpiresAt().isAfter(now))
+            .orElseThrow(() -> ApiException.conflict("El enlace no es válido o ya venció"));
+        final AppUser user = token.getUser();
+        if (user.getStatus() != AccountStatus.ACTIVE) {
+            throw ApiException.forbidden("La cuenta no está activa");
+        }
+        token.setUsedAt(now);
+        user.setPasswordHash(encoder.encode(request.password()));
+        refreshTokens.revokeAll(user.getId());
+        audit.log(user.getId(), "PASSWORD_RESET", "user", user.getId());
     }
 
     public Auth.TokenResponse refresh(String refreshToken) {

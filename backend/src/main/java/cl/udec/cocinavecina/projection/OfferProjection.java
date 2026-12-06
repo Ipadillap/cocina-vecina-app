@@ -12,6 +12,8 @@ public interface OfferProjection {
 
     String getSeller();
 
+    Boolean getSellerVerified();
+
     String getTitle();
 
     String getDescription();
@@ -25,6 +27,8 @@ public interface OfferProjection {
     Integer getMinPrice();
 
     Integer getAvailablePortions();
+
+    Integer getTotalPortions();
 
     String getAllergens();
 

@@ -90,6 +90,7 @@ public class ModerationService {
                     ))
                     .toList()
             ))
+            .filter(o -> !o.reports().isEmpty())
             .toList();
     }
 
@@ -112,6 +113,13 @@ public class ModerationService {
                 }
                 reports.resolveByOffer(offerId);
                 audit.log(moderatorId, "OFFER_REACTIVATED", "offer", offerId, decision.reason());
+            }
+            case KEEP_HIDDEN -> {
+                if (offer.getStatus() != OfferStatus.HIDDEN) {
+                    throw ApiException.conflict("Solo una oferta Oculta puede mantenerse oculta");
+                }
+                reports.resolveByOffer(offerId);
+                audit.log(moderatorId, "OFFER_KEPT_HIDDEN", "offer", offerId, decision.reason());
             }
             case WITHDRAW -> {
                 final OfferStatus status = offer.getStatus();
