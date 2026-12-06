@@ -181,9 +181,15 @@ class FakeCocinaVecinaApi(
     ): List<NearbyOffer> =
         respond {
             val now = Instant.now()
+            val currentUserId = currentToken()?.removePrefix(TOKEN_PREFIX)?.toLongOrNull()
             val found =
                 offers
-                    .filter { it.status == ACTIVE && it.availablePortions > 0 && it.expiresAt.isAfter(now) }
+                    .filter {
+                        it.status == ACTIVE &&
+                            it.availablePortions > 0 &&
+                            it.expiresAt.isAfter(now) &&
+                            (currentUserId == null || it.sellerId != currentUserId)
+                    }
                     .map { offer ->
                         val point = pointOf(offer)
                         val approxLatitude = approximate(point.latitude)

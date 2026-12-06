@@ -30,6 +30,12 @@ fun ExploreRoute(
                                 repository.call { nearby(center.lat, center.lon, radiusMeters, order) }
                             },
                             resolvePhotoUrl = repository::absoluteUrl,
+                            loadMyOfferIds = {
+                                repository.call { myOffers() }
+                                    .getOrDefault(emptyList())
+                                    .map { it.id }
+                                    .toSet()
+                            },
                         )
                     }
                 },

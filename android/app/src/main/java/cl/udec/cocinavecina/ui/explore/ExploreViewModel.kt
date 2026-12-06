@@ -16,6 +16,7 @@ import kotlin.coroutines.cancellation.CancellationException
 class ExploreViewModel(
     private val searchOffers: suspend (center: Coordinate, radiusMeters: Int, order: String) -> Result<List<NearbyOffer>>,
     private val resolvePhotoUrl: (String?) -> String?,
+    private val loadMyOfferIds: suspend () -> Set<Long> = { emptySet() },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ExploreUiState())
     val uiState: StateFlow<ExploreUiState> = mutableState.asStateFlow()
@@ -75,6 +76,14 @@ class ExploreViewModel(
         if (showLoading) mutableState.update { it.copy(isLoading = true, error = null) }
         searchJob =
             viewModelScope.launch {
+                val myOfferIds =
+                    try {
+                        loadMyOfferIds()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptySet()
+                    }
                 val result =
                     try {
                         searchOffers(current.place.coordinate, current.radius.meters, current.order.apiValue)
@@ -86,7 +95,11 @@ class ExploreViewModel(
                 mutableState.update { state ->
                     result.fold(
                         onSuccess = { offers ->
-                            state.copy(isLoading = false, offers = offers.map { it.copy(photoUrl = resolvePhotoUrl(it.photoUrl)) })
+                            val filtered =
+                                offers
+                                    .filterNot { it.id in myOfferIds }
+                                    .map { it.copy(photoUrl = resolvePhotoUrl(it.photoUrl)) }
+                            state.copy(isLoading = false, offers = filtered)
                         },
                         onFailure = { failure -> state.copy(isLoading = false, error = failure.toMessage()) },
                     )
