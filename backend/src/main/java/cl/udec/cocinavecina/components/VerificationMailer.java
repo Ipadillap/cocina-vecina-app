@@ -86,6 +86,7 @@ public class VerificationMailer {
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 sender.send(message);
+                log.info("Correo ({}) enviado a {} (intento {} de {})", kind, destination, attempt, maxAttempts);
                 return;
             } catch (MailException e) {
                 if (attempt == maxAttempts) {
