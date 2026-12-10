@@ -29,19 +29,13 @@ class SignUpViewModelTest {
     }
 
     private val sent = mutableListOf<SignUpRequest>()
-    private val signedIn = mutableListOf<Pair<String, String>>()
 
     private fun filledViewModel(
         result: Result<SignUpResponse> = Result.success(SignUpResponse(10, "Revisa tu correo.")),
-        signInResult: Result<Unit> = Result.success(Unit),
     ) = SignUpViewModel(
         register = { request ->
             sent += request
             result
-        },
-        signIn = { email, password ->
-            signedIn += email to password
-            signInResult
         },
     ).apply {
         onDisplayNameChange("Ana")
@@ -53,28 +47,16 @@ class SignUpViewModelTest {
     }
 
     @Test
-    fun successfulSignUpSignsInAndClearsForm() {
+    fun successfulSignUpShowsAccountCreatedAndClearsForm() {
         val viewModel = filledViewModel()
         viewModel.onSignUpClick()
-        assertEquals(listOf("ana@correo.cl" to "Clave#Larga2026"), signedIn)
-        assertEquals(SignUpUiState(), viewModel.uiState.value)
+        assertEquals(SignUpUiState(successMessage = SignUpViewModel.ACCOUNT_CREATED), viewModel.uiState.value)
     }
 
     @Test
-    fun signInFailureAfterSignUpShowsAccountCreated() {
-        val viewModel = filledViewModel(signInResult = Result.failure(IllegalStateException("sin red")))
-        viewModel.onSignUpClick()
-        val state = viewModel.uiState.value
-        assertEquals(SignUpViewModel.ACCOUNT_CREATED, state.successMessage)
-        assertFalse(state.isLoading)
-        assertEquals("", state.password)
-    }
-
-    @Test
-    fun failedSignUpDoesNotSignIn() {
+    fun failedSignUpShowsNoSuccess() {
         val viewModel = filledViewModel(Result.failure(ApiError(0, "Sin conexión con el servidor")))
         viewModel.onSignUpClick()
-        assertTrue(signedIn.isEmpty())
         assertNull(viewModel.uiState.value.successMessage)
         assertEquals(SignUpViewModel.NO_CONNECTION, viewModel.uiState.value.formError)
     }
@@ -85,13 +67,12 @@ class SignUpViewModelTest {
         viewModel.onConfirmPasswordChange("Clave#Larga2027")
         viewModel.onSignUpClick()
         assertTrue(sent.isEmpty())
-        assertTrue(signedIn.isEmpty())
         assertEquals(SignUpViewModel.PASSWORDS_DIFFER, viewModel.uiState.value.confirmPasswordError)
     }
 
     @Test
     fun missingConfirmationIsNotSent() {
-        val viewModel = SignUpViewModel(register = { Result.success(SignUpResponse(1, "")) }, signIn = { _, _ -> Result.success(Unit) })
+        val viewModel = SignUpViewModel(register = { Result.success(SignUpResponse(1, "")) })
         viewModel.onPasswordChange("Clave#Larga2026")
         assertTrue(viewModel.uiState.value.hasEmptyField)
         viewModel.onConfirmPasswordChange("Clave#Larga2026")
@@ -120,7 +101,7 @@ class SignUpViewModelTest {
 
     @Test
     fun resetClearsFormAndSuccess() {
-        val viewModel = filledViewModel(signInResult = Result.failure(IllegalStateException("sin red")))
+        val viewModel = filledViewModel()
         viewModel.onSignUpClick()
         assertEquals(SignUpViewModel.ACCOUNT_CREATED, viewModel.uiState.value.successMessage)
         viewModel.reset()

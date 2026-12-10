@@ -11,7 +11,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cl.udec.cocinavecina.data.Repository
-import cl.udec.cocinavecina.data.network.LoginRequest
 
 @Composable
 fun SignUpRoute(
@@ -27,9 +26,6 @@ fun SignUpRoute(
                     initializer {
                         SignUpViewModel(
                             register = { request -> repository.call { register(request) } },
-                            signIn = { email, password ->
-                                repository.call { login(LoginRequest(email, password)) }.mapCatching { repository.session.save(it) }
-                            },
                         )
                     }
                 },

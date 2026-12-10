@@ -49,7 +49,7 @@ data class AccountUiState(
         get() = pickupPoints?.takeIf { it.isNotEmpty() }?.let { points -> "${points.size} · ${points.joinToString(", ") { it.alias }}" }
 
     val termsVersionLabel: String?
-        get() = account?.termsVersion?.let { "v$it" }
+        get() = account?.termsVersion
 
     val termsAcceptedLabel: String?
         get() = account?.termsAcceptedAt?.let { runCatching { Format.date(it) }.getOrNull() }

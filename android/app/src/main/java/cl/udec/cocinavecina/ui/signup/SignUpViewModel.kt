@@ -15,7 +15,6 @@ import kotlin.coroutines.cancellation.CancellationException
 
 class SignUpViewModel(
     private val register: suspend (SignUpRequest) -> Result<SignUpResponse>,
-    private val signIn: suspend (email: String, password: String) -> Result<Unit>,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SignUpUiState())
     val uiState: StateFlow<SignUpUiState> = mutableState.asStateFlow()
@@ -130,16 +129,8 @@ class SignUpViewModel(
                     Result.failure(e)
                 }
             if (result.isSuccess) {
-                val signedIn =
-                    try {
-                        signIn(email, current.password)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Result.failure(e)
-                    }
-                // Con la sesión iniciada esta pantalla desaparece, por eso el formulario (y la clave) se vacían.
-                mutableState.value = if (signedIn.isSuccess) SignUpUiState() else SignUpUiState(isLoading = false, successMessage = ACCOUNT_CREATED)
+                // No se inicia sesión: la cuenta debe verificarse por correo; el formulario (y la clave) se vacían.
+                mutableState.value = SignUpUiState(isLoading = false, successMessage = ACCOUNT_CREATED)
                 return@launch
             }
             val error = result.exceptionOrNull()
@@ -179,7 +170,7 @@ class SignUpViewModel(
         const val INVALID_DATA = "Revisa los datos ingresados e inténtalo de nuevo."
         const val NO_CONNECTION = "Sin conexión. Revisa tu internet e inténtalo de nuevo."
         const val SERVER_ERROR = "Algo salió mal de nuestro lado. Inténtalo más tarde."
-        const val ACCOUNT_CREATED = "Cuenta creada. Inicia sesión con tu correo y contraseña."
+        const val ACCOUNT_CREATED = "Cuenta creada. Verifica tu correo con el enlace que te enviamos y luego inicia sesión."
         const val PASSWORDS_DIFFER = "Las contraseñas no coinciden"
         const val MIN_PASSWORD_LENGTH = 10
         private const val BUYER_ROLE = "BUYER"
