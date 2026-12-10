@@ -28,7 +28,7 @@ public class AuthController {
         <title>CocinaVecina</title>
         <style>
         body{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;color:#1c1b1f}
-        input,button{font:inherit;padding:.6rem;width:100%;box-sizing:border-box;margin-top:.75rem}
+        input,button{font:inherit;padding:.6rem;width:100%%;box-sizing:border-box;margin-top:.75rem}
         button{background:#2e7d32;color:#fff;border:0;border-radius:.5rem}
         </style>
         </head>
