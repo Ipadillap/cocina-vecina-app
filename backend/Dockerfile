@@ -1,10 +1,11 @@
+# syntax=docker/dockerfile:1
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /app
 COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties ./
 COPY gradle ./gradle
-RUN ./gradlew --no-daemon --quiet help
+RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon --quiet help
 COPY src ./src
-RUN ./gradlew --no-daemon bootJar -x test
+RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon bootJar -x test
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
