@@ -18,6 +18,16 @@ public interface DeviceRepository extends JpaRepository<Device, Long> {
 
     void deleteByUser_Id(Long userId);
 
+    @Modifying
+    @Transactional
+    @Query(nativeQuery = true, value = """
+        insert into device (user_id, push_token, platform, registered_at)
+        values (:userId, :pushToken, 'ANDROID', now())
+        on conflict (push_token) do update
+        set user_id = excluded.user_id, registered_at = excluded.registered_at
+        """)
+    void upsert(@Param("userId") Long userId, @Param("pushToken") String pushToken);
+
     @Query("select d.pushToken from Device d where d.user.id in :userIds")
     List<String> findPushTokensByUserIds(@Param("userIds") Collection<Long> userIds);
 
