@@ -6,7 +6,18 @@ import cl.udec.cocinavecina.data.network.CocinaVecinaApi
 import cl.udec.cocinavecina.data.network.CodeValidation
 import cl.udec.cocinavecina.data.network.CodeView
 import cl.udec.cocinavecina.data.network.Decision
+import cl.udec.cocinavecina.data.network.ConsentChange
+import cl.udec.cocinavecina.data.network.ConsentView
 import cl.udec.cocinavecina.data.network.DeviceRegistration
+import cl.udec.cocinavecina.data.network.ForgotPasswordRequest
+import cl.udec.cocinavecina.data.network.RatingSummary
+import cl.udec.cocinavecina.data.network.ResetPasswordRequest
+import cl.udec.cocinavecina.data.network.SaleItem
+import cl.udec.cocinavecina.data.network.SalesDay
+import cl.udec.cocinavecina.data.network.SalesHistory
+import cl.udec.cocinavecina.ui.signup.SignUpViewModel
+import java.time.YearMonth
+import java.time.ZoneId
 import cl.udec.cocinavecina.data.network.LoginRequest
 import cl.udec.cocinavecina.data.network.NearbyOffer
 import cl.udec.cocinavecina.data.network.NewOffer
@@ -78,6 +89,8 @@ class FakeCocinaVecinaApi(
     private val hiddenOffers = FakeSeed.hiddenOffers(Instant.now()).toMutableList()
     private val requests = mutableListOf<FakeRequest>()
     private val orders = mutableListOf<FakeOrder>()
+    private val consents = mutableMapOf<Long, MutableList<ConsentView>>()
+    private val ratings = mutableMapOf(FakeSeed.SELLER_ID to mutableListOf(5, 4, 5, 5), FakeSeed.SECOND_SELLER_ID to mutableListOf(4, 5))
 
     init {
         val now = Instant.now()
@@ -135,6 +148,23 @@ class FakeCocinaVecinaApi(
                             ),
                         buyerName = "Camila",
                     ),
+            )
+        orders +=
+            FakeOrder(
+                OrderView(
+                    id = 2L,
+                    offerId = 2L,
+                    buyerId = FakeSeed.BUYER_ID,
+                    sellerId = FakeSeed.SELLER_ID,
+                    agreedPrice = 3000,
+                    portions = 2,
+                    status = "DELIVERED",
+                    acceptedAt = now.minus(40, ChronoUnit.MINUTES).toString(),
+                    readyAt = now.minus(20, ChronoUnit.MINUTES).toString(),
+                    deliveredAt = now.minus(5, ChronoUnit.MINUTES).toString(),
+                    windowEnd = now.plus(1, ChronoUnit.HOURS).toString(),
+                    buyerName = "Camila",
+                ),
             )
         orders +=
             FakeOrder(
@@ -462,6 +492,7 @@ class FakeCocinaVecinaApi(
             if (requireUser().id != order.view.buyerId) fail(403, "Solo quien compra puede calificar el pedido.")
             if (order.view.status != "DELIVERED") fail(409, "Solo puedes calificar un pedido entregado.")
             if (r.score !in 1..5) fail(422, "La calificación debe estar entre 1 y 5.")
+            ratings.getOrPut(order.view.sellerId) { mutableListOf() } += r.score
             Response.success(Unit)
         }
 
@@ -519,6 +550,74 @@ class FakeCocinaVecinaApi(
 
     override suspend fun unregisterDevice(pushToken: String): Response<Unit> = respond { Response.success(Unit) }
 
+    // Token válido en la API falsa: `fake-reset-<idDeUsuario>` (no hay correo real; se abre con un enlace o adb).
+    override suspend fun forgotPassword(r: ForgotPasswordRequest): Response<Unit> = respond { Response.success(Unit) }
+
+    override suspend fun resetPassword(r: ResetPasswordRequest): Response<Unit> =
+        respond {
+            val id = r.token.removePrefix("fake-reset-").toLongOrNull()
+            val index = users.indexOfFirst { it.id == id }
+            if (!r.token.startsWith("fake-reset-") || index < 0) fail(409, "El enlace no es válido o ya venció")
+            if (!SignUpViewModel.isStrongPassword(r.password)) fail(422, "password: El formato de la contraseña no es correcto.")
+            users[index] = users[index].copy(password = r.password)
+            Response.success(Unit)
+        }
+
+    override suspend fun myConsents(): List<ConsentView> = respond { consentsOf(requireUser()).toList() }
+
+    override suspend fun setConsent(
+        type: String,
+        c: ConsentChange,
+    ): ConsentView =
+        respond {
+            val list = consentsOf(requireUser())
+            val index = list.indexOfFirst { it.type == type }
+            if (index < 0) fail(400, "Tipo de consentimiento desconocido.")
+            if (type == "TERMS" && !c.granted) fail(422, "Los términos son obligatorios; para retirarlos elimina tu cuenta")
+            val now = Instant.now().toString()
+            val updated =
+                if (c.granted) list[index].copy(granted = true, grantedAt = now, revokedAt = null) else list[index].copy(granted = false, revokedAt = now)
+            list[index] = updated
+            updated
+        }
+
+    override suspend fun sellerHistory(month: String?): SalesHistory =
+        respond {
+            val user = requireUser()
+            if (user.role != SELLER) fail(403, "Solo las cuentas vendedoras tienen historial.")
+            val zone = ZoneId.of("America/Santiago")
+            val period =
+                try {
+                    month?.let { YearMonth.parse(it) } ?: YearMonth.now(zone)
+                } catch (e: java.time.format.DateTimeParseException) {
+                    fail(400, "month: el formato es yyyy-MM, por ejemplo 2026-11")
+                }
+            val sales =
+                orders.map { it.view }
+                    .filter { it.sellerId == user.id && it.status == "DELIVERED" && it.deliveredAt != null }
+                    .filter { YearMonth.from(Instant.parse(it.deliveredAt!!).atZone(zone)) == period }
+                    .map { SaleItem(it.id, it.offerId, findOffer(it.offerId).title, it.agreedPrice, it.portions, it.agreedPrice.toLong() * it.portions, it.deliveredAt!!) }
+            val days =
+                sales.groupBy { Instant.parse(it.deliveredAt).atZone(zone).toLocalDate() }.toSortedMap()
+                    .map { (day, list) -> SalesDay(day.toString(), list.size, list.sumOf { it.total }) }
+            SalesHistory(period.toString(), offers.count { it.sellerId == user.id }, sales.size, sales.sumOf { it.total }, days, sales)
+        }
+
+    override suspend fun userRating(id: Long): RatingSummary =
+        respond {
+            if (users.none { it.id == id }) fail(404, "No existe el usuario $id")
+            val scores = ratings[id].orEmpty()
+            RatingSummary(id, scores.takeIf { it.isNotEmpty() }?.average(), scores.size.toLong())
+        }
+
+    override suspend fun withdraw(id: Long): PurchaseRequestView =
+        respond {
+            val request = findRequest(id)
+            if (requireUser().id != request.buyerId) fail(403, "Solo el comprador puede retirar su solicitud")
+            if (request.view.turn == null) fail(409, "La solicitud ya está cerrada (${request.view.status})")
+            updateRequest(request) { it.copy(status = "CANCELLED", turn = null, closeReason = "Retirada por el comprador") }
+        }
+
     override suspend fun logout(r: RefreshRequest): Response<Unit> = respond { Response.success(Unit) }
 
     override suspend fun verify(token: String): ResponseBody =
@@ -557,6 +656,16 @@ class FakeCocinaVecinaApi(
             pickupPoints.removeAll { it.sellerId == user.id }
             users.removeAll { it.id == user.id }
             Response.success(Unit)
+        }
+
+    private fun consentsOf(user: FakeUser): MutableList<ConsentView> =
+        consents.getOrPut(user.id) {
+            val since = user.termsAcceptedAt.toString()
+            mutableListOf(
+                ConsentView("TERMS", true, since, null, TERMS_VERSION),
+                ConsentView("LOCATION", true, since, null, TERMS_VERSION),
+                ConsentView("NOTIFICATIONS", false, null, null, null),
+            )
         }
 
     private fun exportOf(user: FakeUser): JsonObject =

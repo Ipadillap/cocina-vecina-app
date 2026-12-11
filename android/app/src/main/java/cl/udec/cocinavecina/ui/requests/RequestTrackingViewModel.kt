@@ -19,6 +19,7 @@ class RequestTrackingViewModel(
     private val loadOffer: suspend (offerId: Long) -> Result<OfferView>,
     private val acceptRequest: suspend (requestId: Long) -> Result<PurchaseRequestView>,
     private val rejectRequest: suspend (requestId: Long) -> Result<PurchaseRequestView>,
+    private val withdrawRequest: suspend (requestId: Long) -> Result<PurchaseRequestView>,
     private val clock: () -> Instant = Instant::now,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RequestTrackingUiState(now = clock()))
@@ -56,6 +57,23 @@ class RequestTrackingViewModel(
         mutableState.update { it.copy(isRejectConfirmVisible = false) }
         if (mutableState.value.isActing) return
         act(RequestAction.REJECT) { rejectRequest(requestId) }
+    }
+
+    fun onWithdrawClick() {
+        val current = mutableState.value
+        if (!current.canWithdraw || current.isActing) return
+        mutableState.update { it.copy(isWithdrawConfirmVisible = true) }
+    }
+
+    fun onWithdrawDismiss() {
+        mutableState.update { it.copy(isWithdrawConfirmVisible = false) }
+    }
+
+    fun onWithdrawConfirm() {
+        mutableState.update { it.copy(isWithdrawConfirmVisible = false) }
+        val current = mutableState.value
+        if (!current.canWithdraw || current.isActing) return
+        act(RequestAction.WITHDRAW) { withdrawRequest(requestId) }
     }
 
     fun onOrderNavigationHandled() {

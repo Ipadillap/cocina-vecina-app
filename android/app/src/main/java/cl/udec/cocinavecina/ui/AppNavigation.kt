@@ -14,11 +14,13 @@ import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,10 +58,13 @@ import cl.udec.cocinavecina.ui.orders.OrdersHub
 import cl.udec.cocinavecina.ui.orders.OrdersScreen
 import cl.udec.cocinavecina.ui.orders.OrdersSection
 import cl.udec.cocinavecina.ui.orders.PickupMapScreen
+import cl.udec.cocinavecina.ui.password.ForgotPasswordRoute
+import cl.udec.cocinavecina.ui.password.ResetPasswordRoute
 import cl.udec.cocinavecina.ui.publish.PublishScreen
 import cl.udec.cocinavecina.ui.requests.RequestTrackingRoute
 import cl.udec.cocinavecina.ui.requests.RequestsScreen
 import cl.udec.cocinavecina.ui.seller.SellerDashboardScreen
+import cl.udec.cocinavecina.ui.seller.SellerHistoryRoute
 import cl.udec.cocinavecina.ui.signup.SignUpRoute
 import cl.udec.cocinavecina.ui.verification.VerificationDialog
 import kotlinx.coroutines.launch
@@ -68,6 +73,7 @@ private const val NO_DISTANCE = -1L
 private const val START_ROUTE = "explore"
 private const val ORDERS_ROUTE = "orders"
 private const val SELL_ROUTE = "sell"
+private const val SELLER_HISTORY_ROUTE = "seller-history"
 private const val PUBLISH_ROUTE = "publish"
 private const val ACCOUNT_ROUTE = "account"
 private const val MODERATION_ROUTE = "moderation"
@@ -82,6 +88,17 @@ fun AppNavigation(container: AppContainer) {
         SessionState.Anonymous -> AnonymousFlow(container.repository)
         is SessionState.Active -> MainScaffold(container, session)
     }
+    // El enlace del correo de restablecimiento se atiende encima de cualquier estado, sin desarmar la navegación de fondo.
+    val resetToken by container.passwordReset.token.collectAsStateWithLifecycle()
+    resetToken?.let { token ->
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            ResetPasswordRoute(
+                repository = container.repository,
+                token = token,
+                onFinished = container.passwordReset::clear,
+            )
+        }
+    }
     val verification by container.verification.state.collectAsStateWithLifecycle()
     VerificationDialog(verification, container.verification::dismiss)
 }
@@ -89,20 +106,30 @@ fun AppNavigation(container: AppContainer) {
 @Composable
 private fun AnonymousFlow(repository: Repository) {
     var signingUp by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = signingUp) { signingUp = false }
-    if (signingUp) {
-        SignUpRoute(
-            repository = repository,
-            onTermsClick = {},
-            onPrivacyClick = {},
-            onLoginClick = { signingUp = false },
-        )
-    } else {
-        LoginRoute(
-            repository = repository,
-            onForgotPasswordClick = {},
-            onCreateAccountClick = { signingUp = true },
-        )
+    var recoveringPassword by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = signingUp || recoveringPassword) {
+        signingUp = false
+        recoveringPassword = false
+    }
+    when {
+        signingUp ->
+            SignUpRoute(
+                repository = repository,
+                onTermsClick = {},
+                onPrivacyClick = {},
+                onLoginClick = { signingUp = false },
+            )
+        recoveringPassword ->
+            ForgotPasswordRoute(
+                repository = repository,
+                onBack = { recoveringPassword = false },
+            )
+        else ->
+            LoginRoute(
+                repository = repository,
+                onForgotPasswordClick = { recoveringPassword = true },
+                onCreateAccountClick = { signingUp = true },
+            )
     }
 }
 
@@ -274,7 +301,13 @@ private fun MainScaffold(
                         sellerId = session.userId,
                         onPublish = { nav.navigate(PUBLISH_ROUTE) },
                         onOpenOrder = { nav.navigate("order/$it") },
+                        onOpenHistory = { nav.navigate(SELLER_HISTORY_ROUTE) },
                     )
+                }
+            }
+            composable(SELLER_HISTORY_ROUTE) {
+                TabRootScreen("Historial de ventas", onBack = { nav.popBackStack() }) {
+                    SellerHistoryRoute(container.repository)
                 }
             }
             composable(PUBLISH_ROUTE) {
@@ -336,6 +369,7 @@ private fun MainScaffold(
                         repository = container.repository,
                         verificationVersion = verificationVersion,
                         onModerationClick = { nav.navigate(MODERATION_ROUTE) },
+                        onNotificationsConsentGranted = container::registerPush,
                         onLogout = logout,
                     )
                 }

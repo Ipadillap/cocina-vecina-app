@@ -88,6 +88,7 @@ class RequestTrackingViewModelTest {
         },
         acceptRequest = { accepted },
         rejectRequest = { rejected },
+        withdrawRequest = { Result.success(counteroffer.copy(status = "CANCELLED", turn = null)) },
         clock = { now },
     )
 

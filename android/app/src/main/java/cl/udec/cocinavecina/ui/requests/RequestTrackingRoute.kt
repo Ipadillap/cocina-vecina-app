@@ -37,6 +37,7 @@ fun RequestTrackingRoute(
                             loadOffer = { id -> repository.call { offer(id) } },
                             acceptRequest = { id -> repository.call { accept(id) } },
                             rejectRequest = { id -> repository.call { reject(id) } },
+                            withdrawRequest = { id -> repository.call { withdraw(id) } },
                         )
                     }
                 },
@@ -70,6 +71,9 @@ fun RequestTrackingRoute(
         onRejectClick = viewModel::onRejectClick,
         onRejectDismiss = viewModel::onRejectDismiss,
         onRejectConfirm = viewModel::onRejectConfirm,
+        onWithdrawClick = viewModel::onWithdrawClick,
+        onWithdrawDismiss = viewModel::onWithdrawDismiss,
+        onWithdrawConfirm = viewModel::onWithdrawConfirm,
         onOpenOrderClick = { state.request?.orderId?.let(onOpenOrder) },
     )
 }

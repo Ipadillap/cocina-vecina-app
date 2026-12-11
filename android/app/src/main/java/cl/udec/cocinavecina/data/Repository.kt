@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
+import retrofit2.Response
 import kotlin.coroutines.cancellation.CancellationException
 
 class Repository(
@@ -34,6 +35,13 @@ class Repository(
             throw e
         } catch (e: Exception) {
             Result.failure(ApiError(0, "Sin conexión con el servidor"))
+        }
+
+    /** Para endpoints que responden sin cuerpo: Retrofit no lanza con 4xx/5xx en `Response<Unit>`, así que se convierte en error. */
+    suspend fun callEmpty(block: suspend CocinaVecinaApi.() -> Response<Unit>): Result<Unit> =
+        call {
+            val response = block()
+            if (!response.isSuccessful) throw HttpException(response)
         }
 
     fun absoluteUrl(url: String?): String? = url?.let { if (it.startsWith("/")) BuildConfig.API_URL + it else it }

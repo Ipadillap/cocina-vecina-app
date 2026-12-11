@@ -64,6 +64,7 @@ class OfferDetailViewModelTest {
         offerId = 9,
         distanceMeters = 400,
         loadOffer = { loaded },
+        loadSellerRating = { Result.success(cl.udec.cocinavecina.data.network.RatingSummary(2, 4.5, 8)) },
         requestPurchase = { offerId, portions ->
             purchases += offerId to portions
             purchase

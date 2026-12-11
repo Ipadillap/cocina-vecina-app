@@ -6,7 +6,7 @@ import cl.udec.cocinavecina.ui.common.NegotiationRules
 import java.time.Duration
 import java.time.Instant
 
-enum class RequestAction { ACCEPT, REJECT }
+enum class RequestAction { ACCEPT, REJECT, WITHDRAW }
 
 data class RequestTrackingUiState(
     val request: PurchaseRequestView? = null,
@@ -17,6 +17,7 @@ data class RequestTrackingUiState(
     val pendingAction: RequestAction? = null,
     val actionError: String? = null,
     val isRejectConfirmVisible: Boolean = false,
+    val isWithdrawConfirmVisible: Boolean = false,
     val openOrderId: Long? = null,
 ) {
     val sellerName: String
@@ -42,6 +43,9 @@ data class RequestTrackingUiState(
 
     val canProposeAgain: Boolean
         get() = isBuyerTurn && (request?.rounds ?: NegotiationRules.MAX_ROUNDS) < NegotiationRules.MAX_ROUNDS
+
+    val canWithdraw: Boolean
+        get() = isOpen && !isExpired
 
     val isActing: Boolean
         get() = pendingAction != null

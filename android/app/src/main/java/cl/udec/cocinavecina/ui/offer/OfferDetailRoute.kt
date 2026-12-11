@@ -31,6 +31,7 @@ fun OfferDetailRoute(
                             offerId = offerId,
                             distanceMeters = distanceMeters,
                             loadOffer = { id -> repository.call { offer(id) } },
+                            loadSellerRating = { sellerId -> repository.call { userRating(sellerId) } },
                             requestPurchase = { id, portions -> repository.call { submit(id, NewPurchaseRequest(portions)) } },
                             sendReport = { id, reason ->
                                 repository.call { report(id, NewReport(reason)) }.mapCatching { response ->

@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,7 +49,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.udec.cocinavecina.data.network.AccountView
+import cl.udec.cocinavecina.data.network.ConsentView
 import cl.udec.cocinavecina.data.network.PickupPointView
+import cl.udec.cocinavecina.data.network.RatingSummary
+import cl.udec.cocinavecina.ui.common.Format
 import cl.udec.cocinavecina.ui.components.PreferenceCard
 import cl.udec.cocinavecina.ui.components.PreferenceDivider
 import cl.udec.cocinavecina.ui.theme.CocinaVecinaTheme
@@ -69,6 +73,7 @@ fun AccountScreen(
     onDeleteConfirm: () -> Unit,
     onModerationClick: () -> Unit,
     onLogoutClick: () -> Unit,
+    onConsentChange: (type: String, granted: Boolean) -> Unit,
 ) {
     val account = state.account
     Column(
@@ -89,6 +94,7 @@ fun AccountScreen(
                     ProfileHeader(state, account)
                     PersonalDataCard(state, account)
                     PermissionsCard(state, onPermissionClick)
+                    ConsentsCard(state, onConsentChange)
                     TermsCard(state, onTermsClick)
                     if (state.isModerator) {
                         ModerationCard(onModerationClick)
@@ -270,6 +276,10 @@ private fun PersonalDataCard(
         InfoRow("Nombre", account.displayName)
         PreferenceDivider()
         InfoRow("Teléfono", state.maskedPhone ?: "Sin teléfono")
+        state.ratingLabel?.let {
+            PreferenceDivider()
+            InfoRow("Mi calificación", it)
+        }
         if (state.isSeller) {
             PreferenceDivider()
             InfoRow("Puntos de retiro", state.pickupPointsSummary ?: "Sin puntos de retiro")
@@ -286,6 +296,60 @@ private fun PermissionsCard(
         PermissionRow("Ubicación", "Para mostrarte comida cerca de ti", state.isLocationGranted, onPermissionClick)
         PreferenceDivider()
         PermissionRow("Notificaciones", "Contraofertas y avisos de tus pedidos", state.areNotificationsEnabled, onPermissionClick)
+    }
+}
+
+@Composable
+private fun ConsentsCard(
+    state: AccountUiState,
+    onConsentChange: (type: String, granted: Boolean) -> Unit,
+) {
+    val consents = state.consents?.takeIf { it.isNotEmpty() } ?: return
+    SectionCard("Mis consentimientos") {
+        consents.forEachIndexed { index, consent ->
+            if (index > 0) PreferenceDivider()
+            ConsentRow(consent, enabled = state.pendingConsent == null && !state.isActing, onConsentChange = onConsentChange)
+        }
+    }
+}
+
+@Composable
+private fun ConsentRow(
+    consent: ConsentView,
+    enabled: Boolean,
+    onConsentChange: (type: String, granted: Boolean) -> Unit,
+) {
+    val (title, subtitle) =
+        when (consent.type) {
+            TERMS_CONSENT -> "Términos y condiciones" to "Son obligatorios. Para retirarlos, elimina tu cuenta."
+            LOCATION_CONSENT -> "Uso de tu ubicación" to "Para mostrarte comida cerca de ti"
+            NOTIFICATIONS_CONSENT -> "Notificaciones" to "Contraofertas y avisos de tus pedidos"
+            else -> consent.type to ""
+        }
+    val since =
+        when {
+            consent.granted -> consent.grantedAt?.let { runCatching { "Otorgado el ${Format.date(it)}" }.getOrNull() }
+            else -> consent.revokedAt?.let { runCatching { "Retirado el ${Format.date(it)}" }.getOrNull() }
+        }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            since?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Switch(
+            checked = consent.granted,
+            onCheckedChange = { onConsentChange(consent.type, it) },
+            enabled = enabled && consent.type != TERMS_CONSENT,
+            modifier = Modifier.semantics { contentDescription = title },
+        )
     }
 }
 
@@ -497,6 +561,13 @@ private fun previewState() =
                 termsAcceptedAt = "2026-10-08T15:00:00Z",
             ),
         pickupPoints = listOf(PickupPointView(1, "Casa", -36.82, -73.05)),
+        consents =
+            listOf(
+                ConsentView("TERMS", true, "2026-10-08T15:00:00Z", null, "v1"),
+                ConsentView("LOCATION", true, "2026-10-08T15:00:00Z", null, "v1"),
+                ConsentView("NOTIFICATIONS", false, "2026-10-08T15:00:00Z", "2026-10-20T10:00:00Z", "v1"),
+            ),
+        rating = RatingSummary(2, 4.6, 12),
         isLocationGranted = true,
         areNotificationsEnabled = false,
         isLoading = false,
@@ -506,6 +577,6 @@ private fun previewState() =
 @Composable
 private fun AccountScreenPreview() {
     CocinaVecinaTheme {
-        AccountScreen(previewState(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        AccountScreen(previewState(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
     }
 }

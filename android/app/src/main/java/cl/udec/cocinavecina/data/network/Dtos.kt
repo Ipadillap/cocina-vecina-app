@@ -41,6 +41,51 @@ data class TokenResponse(
 data class RefreshRequest(val refreshToken: String)
 
 @Serializable
+data class ForgotPasswordRequest(val email: String)
+
+@Serializable
+data class ResetPasswordRequest(val token: String, val password: String)
+
+@Serializable
+data class ConsentView(
+    val type: String,
+    val granted: Boolean,
+    val grantedAt: String? = null,
+    val revokedAt: String? = null,
+    val textVersion: String? = null,
+)
+
+@Serializable
+data class ConsentChange(val granted: Boolean)
+
+@Serializable
+data class RatingSummary(val userId: Long, val average: Double? = null, val count: Long)
+
+@Serializable
+data class SalesHistory(
+    val month: String,
+    val offersPublished: Int,
+    val deliveredOrders: Int,
+    val totalIncome: Long,
+    val days: List<SalesDay> = emptyList(),
+    val sales: List<SaleItem> = emptyList(),
+)
+
+@Serializable
+data class SalesDay(val date: String, val orders: Int, val income: Long)
+
+@Serializable
+data class SaleItem(
+    val orderId: Long,
+    val offerId: Long,
+    val offerTitle: String,
+    val unitPrice: Int,
+    val portions: Int,
+    val total: Long,
+    val deliveredAt: String,
+)
+
+@Serializable
 data class AccountView(
     val id: Long,
     val email: String,

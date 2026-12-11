@@ -64,6 +64,9 @@ class AccountViewModelTest {
             deletions++
             delete()
         },
+        loadConsents = { Result.success(emptyList()) },
+        changeConsent = { type, granted -> Result.success(cl.udec.cocinavecina.data.network.ConsentView(type, granted)) },
+        loadRating = { id -> Result.success(cl.udec.cocinavecina.data.network.RatingSummary(id, null, 0)) },
     )
 
     @Test

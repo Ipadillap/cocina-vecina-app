@@ -72,6 +72,7 @@ fun SellerDashboardScreen(
     sellerId: Long,
     onPublish: () -> Unit,
     onOpenOrder: (Long) -> Unit,
+    onOpenHistory: () -> Unit,
 ) {
     var offers by remember { mutableStateOf<List<OfferView>>(emptyList()) }
     var requests by remember { mutableStateOf<List<PurchaseRequestView>>(emptyList()) }
@@ -121,6 +122,7 @@ fun SellerDashboardScreen(
             }
         }
         item { OutlinedButton(onClick = onPublish, enabled = !acting, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Publicar plato") } }
+        item { OutlinedButton(onClick = onOpenHistory, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Historial de ventas") } }
 
         item { SectionTitle(if (requests.isEmpty()) "Solicitudes nuevas" else "Solicitudes nuevas · ${requests.size}") }
         if (requests.isEmpty()) item { Hint("Aún no tienes solicitudes pendientes.") }

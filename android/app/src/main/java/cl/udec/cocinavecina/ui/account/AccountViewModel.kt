@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.udec.cocinavecina.data.ApiError
 import cl.udec.cocinavecina.data.network.AccountView
+import cl.udec.cocinavecina.data.network.ConsentView
 import cl.udec.cocinavecina.data.network.PickupPointView
+import cl.udec.cocinavecina.data.network.RatingSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +19,9 @@ class AccountViewModel(
     private val loadPickupPoints: suspend () -> Result<List<PickupPointView>>,
     private val exportData: suspend () -> Result<String>,
     private val deleteAccount: suspend () -> Result<Unit>,
+    private val loadConsents: suspend () -> Result<List<ConsentView>>,
+    private val changeConsent: suspend (type: String, granted: Boolean) -> Result<ConsentView>,
+    private val loadRating: suspend (userId: Long) -> Result<RatingSummary>,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(AccountUiState())
     val uiState: StateFlow<AccountUiState> = mutableState.asStateFlow()
@@ -97,6 +102,24 @@ class AccountViewModel(
         }
     }
 
+    fun onConsentChange(
+        type: String,
+        granted: Boolean,
+    ) {
+        val current = mutableState.value
+        if (current.pendingConsent != null || current.isActing) return
+        mutableState.update { it.copy(pendingConsent = type, actionError = null, message = null) }
+        viewModelScope.launch {
+            val result = safely { changeConsent(type, granted) }
+            mutableState.update { state ->
+                result.fold(
+                    onSuccess = { updated -> state.copy(pendingConsent = null, consents = state.consents.orEmpty().with(updated)) },
+                    onFailure = { failure -> state.copy(pendingConsent = null, actionError = failure.toMessage(CONSENT_ERROR)) },
+                )
+            }
+        }
+    }
+
     fun onMessageShown() {
         mutableState.update { it.copy(message = null) }
     }
@@ -112,14 +135,19 @@ class AccountViewModel(
                 } else {
                     null
                 }
+            val consents = if (account != null) safely { loadConsents() }.getOrNull() else null
+            val rating = if (account != null) safely { loadRating(account.id) }.getOrNull() else null
             mutableState.update { state ->
                 accountResult.fold(
-                    onSuccess = { state.copy(isLoading = false, account = it, pickupPoints = pickupPoints) },
+                    onSuccess = { state.copy(isLoading = false, account = it, pickupPoints = pickupPoints, consents = consents, rating = rating) },
                     onFailure = { failure -> state.copy(isLoading = false, loadError = failure.toMessage(LOAD_ERROR)) },
                 )
             }
         }
     }
+
+    private fun List<ConsentView>.with(updated: ConsentView): List<ConsentView> =
+        if (any { it.type == updated.type }) map { if (it.type == updated.type) updated else it } else this + updated
 
     private suspend fun <T> safely(block: suspend () -> Result<T>): Result<T> =
         try {
@@ -142,6 +170,7 @@ class AccountViewModel(
         const val LOAD_ERROR = "No pudimos cargar tu cuenta. Inténtalo de nuevo."
         const val EXPORT_ERROR = "No pudimos descargar tus datos. Inténtalo de nuevo."
         const val DELETE_ERROR = "No pudimos eliminar tu cuenta. Inténtalo de nuevo."
+        const val CONSENT_ERROR = "No pudimos actualizar el permiso. Inténtalo de nuevo."
         const val EXPORT_SAVED = "Listo, guardamos tus datos en el archivo que elegiste."
     }
 }

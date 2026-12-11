@@ -1,12 +1,14 @@
 package cl.udec.cocinavecina.ui.offer
 
 import cl.udec.cocinavecina.data.network.OfferView
+import cl.udec.cocinavecina.data.network.RatingSummary
 import cl.udec.cocinavecina.ui.common.Format
 
 const val MAX_PORTIONS_PER_REQUEST = 5
 
 data class OfferDetailUiState(
     val offer: OfferView? = null,
+    val sellerRating: RatingSummary? = null,
     val distanceMeters: Long? = null,
     val portions: Int = 1,
     val isLoading: Boolean = true,

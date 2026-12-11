@@ -3,6 +3,8 @@ package cl.udec.cocinavecina.ui.common
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -11,6 +13,7 @@ object Format {
     private val chile = Locale.forLanguageTag("es-CL")
     private val clock = DateTimeFormatter.ofPattern("HH:mm", chile)
     private val date = DateTimeFormatter.ofPattern("dd-MM-yyyy", chile)
+    private val month = DateTimeFormatter.ofPattern("MMMM yyyy", chile)
 
     val CATEGORIES =
         listOf(
@@ -85,6 +88,17 @@ object Format {
         isoUtc: String,
         zone: ZoneId = ZoneId.systemDefault(),
     ): String = date.format(Instant.parse(isoUtc).atZone(zone))
+
+    /** Fecha local `yyyy-MM-dd` (como `days[].date` del historial) en formato `dd-MM-yyyy`. */
+    fun localDate(isoDate: String): String = date.format(LocalDate.parse(isoDate))
+
+    fun monthYear(value: YearMonth): String = month.format(value).replaceFirstChar { it.uppercase() }
+
+    /** Calificación recibida: promedio con un decimal y cantidad, o aviso si aún no tiene. */
+    fun rating(
+        average: Double?,
+        count: Long,
+    ): String = if (average == null || count <= 0) "Sin calificaciones" else String.format(chile, "★ %.1f (%d)", average, count)
 
     fun maskedPhone(phone: String): String {
         val digits = phone.filter(Char::isDigit)

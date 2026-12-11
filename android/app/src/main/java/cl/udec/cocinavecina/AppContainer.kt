@@ -10,6 +10,7 @@ import cl.udec.cocinavecina.data.network.RefreshRequest
 import cl.udec.cocinavecina.data.network.TokenAuthenticator
 import cl.udec.cocinavecina.data.session.SessionStore
 import cl.udec.cocinavecina.notifications.PushToken
+import cl.udec.cocinavecina.ui.password.PendingPasswordReset
 import cl.udec.cocinavecina.ui.verification.EmailVerification
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,8 @@ class AppContainer(context: Context) {
     val events = RealtimeEvents(authClient.newBuilder().pingInterval(30, TimeUnit.SECONDS).build(), session, json)
 
     val verification = EmailVerification(repository, appScope) { registerPush() }
+
+    val passwordReset = PendingPasswordReset()
 
     /** Registra el token de FCM del teléfono para la sesión actual (el servidor lo exige verificada). */
     fun registerPush() {

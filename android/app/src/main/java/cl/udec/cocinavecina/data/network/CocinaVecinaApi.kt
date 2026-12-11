@@ -7,6 +7,7 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -26,6 +27,16 @@ interface CocinaVecinaApi {
         @Query("token") token: String,
     ): ResponseBody
 
+    @POST("v1/auth/forgot-password")
+    suspend fun forgotPassword(
+        @Body r: ForgotPasswordRequest,
+    ): Response<Unit>
+
+    @POST("v1/auth/reset-password")
+    suspend fun resetPassword(
+        @Body r: ResetPasswordRequest,
+    ): Response<Unit>
+
     @POST("v1/auth/logout")
     suspend fun logout(
         @Body r: RefreshRequest,
@@ -37,8 +48,27 @@ interface CocinaVecinaApi {
     @GET("v1/account/export")
     suspend fun exportAccount(): ResponseBody
 
+    @GET("v1/account/consents")
+    suspend fun myConsents(): List<ConsentView>
+
+    @PUT("v1/account/consents/{type}")
+    suspend fun setConsent(
+        @Path("type") type: String,
+        @Body c: ConsentChange,
+    ): ConsentView
+
     @DELETE("v1/account")
     suspend fun deleteAccount(): Response<Unit>
+
+    @GET("v1/seller/history")
+    suspend fun sellerHistory(
+        @Query("month") month: String?,
+    ): SalesHistory
+
+    @GET("v1/users/{id}/rating")
+    suspend fun userRating(
+        @Path("id") id: Long,
+    ): RatingSummary
 
     @GET("v1/offers/nearby")
     suspend fun nearby(
@@ -115,6 +145,11 @@ interface CocinaVecinaApi {
 
     @POST("v1/purchase-requests/{id}/reject")
     suspend fun reject(
+        @Path("id") id: Long,
+    ): PurchaseRequestView
+
+    @POST("v1/purchase-requests/{id}/withdraw")
+    suspend fun withdraw(
         @Path("id") id: Long,
     ): PurchaseRequestView
 

@@ -17,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cl.udec.cocinavecina.data.Repository
+import cl.udec.cocinavecina.data.network.ConsentChange
 import cl.udec.cocinavecina.location.Locator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,6 +32,7 @@ fun AccountRoute(
     repository: Repository,
     verificationVersion: Int,
     onModerationClick: () -> Unit,
+    onNotificationsConsentGranted: () -> Unit,
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -49,6 +51,14 @@ fun AccountRoute(
                                     if (!response.isSuccessful) throw HttpException(response)
                                 }
                             },
+                            loadConsents = { repository.call { myConsents() } },
+                            changeConsent = { type, granted ->
+                                repository.call { setConsent(type, ConsentChange(granted)) }.onSuccess {
+                                    // El servidor borra los teléfonos al revocar; al volver a otorgar hay que registrar el actual.
+                                    if (granted && type == NOTIFICATIONS_CONSENT) onNotificationsConsentGranted()
+                                }
+                            },
+                            loadRating = { id -> repository.call { userRating(id) } },
                         )
                     }
                 },
@@ -86,6 +96,7 @@ fun AccountRoute(
         },
         onTermsClick = viewModel::onTermsClick,
         onTermsDismiss = viewModel::onTermsDismiss,
+        onConsentChange = viewModel::onConsentChange,
         onExportClick = viewModel::onExportClick,
         onDeleteClick = viewModel::onDeleteClick,
         onDeleteDismiss = viewModel::onDeleteDismiss,

@@ -55,6 +55,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.udec.cocinavecina.data.network.OfferView
+import cl.udec.cocinavecina.data.network.RatingSummary
 import cl.udec.cocinavecina.ui.common.CocinaVecinaMark
 import cl.udec.cocinavecina.ui.common.Format
 import cl.udec.cocinavecina.ui.components.PortionStepper
@@ -132,7 +133,7 @@ private fun OfferContent(
                     Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.tertiary)
                 }
                 TimeStrip(offer)
-                SellerBlock(offer, state.distanceMeters)
+                SellerBlock(offer, state.distanceMeters, state.sellerRating)
                 KeyFacts(offer)
                 AllergensSection(offer.allergens)
                 PickupSection()
@@ -242,6 +243,7 @@ private fun TimeStrip(offer: OfferView) {
 private fun SellerBlock(
     offer: OfferView,
     distanceMeters: Long?,
+    rating: RatingSummary?,
 ) {
     SectionCard {
         Row(
@@ -268,6 +270,7 @@ private fun SellerBlock(
                 val details =
                     listOfNotNull(
                         if (offer.sellerVerified == true) "Cuenta verificada" else null,
+                        rating?.let { Format.rating(it.average, it.count) },
                         distanceMeters?.let { "≈ ${Format.distance(it)} de ti" },
                     )
                 if (details.isNotEmpty()) {

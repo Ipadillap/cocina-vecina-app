@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cl.udec.cocinavecina.data.ApiError
 import cl.udec.cocinavecina.data.network.OfferView
 import cl.udec.cocinavecina.data.network.PurchaseRequestView
+import cl.udec.cocinavecina.data.network.RatingSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +17,7 @@ class OfferDetailViewModel(
     private val offerId: Long,
     distanceMeters: Long?,
     private val loadOffer: suspend (offerId: Long) -> Result<OfferView>,
+    private val loadSellerRating: suspend (sellerId: Long) -> Result<RatingSummary>,
     private val requestPurchase: suspend (offerId: Long, portions: Int) -> Result<PurchaseRequestView>,
     private val sendReport: suspend (offerId: Long, reason: String) -> Result<Unit>,
     private val resolvePhotoUrl: (String?) -> String?,
@@ -90,6 +92,12 @@ class OfferDetailViewModel(
                     },
                     onFailure = { failure -> state.copy(isLoading = false, loadError = failure.toLoadMessage()) },
                 )
+            }
+            // La calificación es un dato extra: si falla, la oferta se muestra igual, sin ella.
+            result.getOrNull()?.let { offer ->
+                safely { loadSellerRating(offer.sellerId) }.getOrNull()?.let { rating ->
+                    mutableState.update { it.copy(sellerRating = rating) }
+                }
             }
         }
     }

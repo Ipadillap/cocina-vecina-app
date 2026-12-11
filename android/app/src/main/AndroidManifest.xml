@@ -32,6 +32,10 @@
                     android:scheme="${apiScheme}"
                     android:host="${apiHost}"
                     android:pathPrefix="/v1/auth/verify" />
+                <data
+                    android:scheme="${apiScheme}"
+                    android:host="${apiHost}"
+                    android:pathPrefix="/v1/auth/reset-password" />
             </intent-filter>
         </activity>
 

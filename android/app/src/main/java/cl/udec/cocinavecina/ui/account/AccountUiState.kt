@@ -1,18 +1,26 @@
 package cl.udec.cocinavecina.ui.account
 
 import cl.udec.cocinavecina.data.network.AccountView
+import cl.udec.cocinavecina.data.network.ConsentView
 import cl.udec.cocinavecina.data.network.PickupPointView
+import cl.udec.cocinavecina.data.network.RatingSummary
 import cl.udec.cocinavecina.ui.common.Format
 
 const val BUYER_ROLE = "BUYER"
 const val SELLER_ROLE = "SELLER"
 const val MODERATOR_ROLE = "MODERATOR"
+const val TERMS_CONSENT = "TERMS"
+const val LOCATION_CONSENT = "LOCATION"
+const val NOTIFICATIONS_CONSENT = "NOTIFICATIONS"
 
 enum class AccountAction { EXPORT, DELETE }
 
 data class AccountUiState(
     val account: AccountView? = null,
     val pickupPoints: List<PickupPointView>? = null,
+    val consents: List<ConsentView>? = null,
+    val rating: RatingSummary? = null,
+    val pendingConsent: String? = null,
     val isLocationGranted: Boolean = false,
     val areNotificationsEnabled: Boolean = false,
     val isLoading: Boolean = true,
@@ -53,6 +61,9 @@ data class AccountUiState(
 
     val termsAcceptedLabel: String?
         get() = account?.termsAcceptedAt?.let { runCatching { Format.date(it) }.getOrNull() }
+
+    val ratingLabel: String?
+        get() = rating?.let { Format.rating(it.average, it.count) }
 
     val isActing: Boolean
         get() = pendingAction != null

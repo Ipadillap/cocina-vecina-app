@@ -67,6 +67,9 @@ fun RequestTrackingScreen(
     onRejectDismiss: () -> Unit,
     onRejectConfirm: () -> Unit,
     onOpenOrderClick: () -> Unit,
+    onWithdrawClick: () -> Unit,
+    onWithdrawDismiss: () -> Unit,
+    onWithdrawConfirm: () -> Unit,
 ) {
     val request = state.request
     val offer = state.offer
@@ -94,7 +97,7 @@ fun RequestTrackingScreen(
                     NegotiationTimeline(state, request, offer)
                     RoundsNote(state, request, offer)
                 }
-                ActionBar(state, request, onAcceptClick, onProposeAgainClick, onRejectClick, onOpenOrderClick)
+                ActionBar(state, request, onAcceptClick, onProposeAgainClick, onRejectClick, onOpenOrderClick, onWithdrawClick)
             }
             state.isLoading ->
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -113,6 +116,9 @@ fun RequestTrackingScreen(
     }
     if (state.isRejectConfirmVisible) {
         RejectDialog(state, onRejectDismiss, onRejectConfirm)
+    }
+    if (state.isWithdrawConfirmVisible) {
+        WithdrawDialog(state, onWithdrawDismiss, onWithdrawConfirm)
     }
 }
 
@@ -362,9 +368,10 @@ private fun ActionBar(
     onProposeAgainClick: () -> Unit,
     onRejectClick: () -> Unit,
     onOpenOrderClick: () -> Unit,
+    onWithdrawClick: () -> Unit,
 ) {
     val showOrder = request.status == "ACCEPTED" && request.orderId != null
-    if (!state.isBuyerTurn && !showOrder) return
+    if (!state.isBuyerTurn && !showOrder && !state.canWithdraw) return
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
@@ -382,36 +389,53 @@ private fun ActionBar(
                 PrimaryActionButton("Ver pedido", isBusy = false, enabled = true, onClick = onOpenOrderClick)
                 return@Column
             }
-            PrimaryActionButton(
-                text = "Aceptar ${Format.pesos(request.currentPrice)} c/u",
-                isBusy = state.pendingAction == RequestAction.ACCEPT,
-                enabled = !state.isActing,
-                onClick = onAcceptClick,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = onProposeAgainClick,
-                    enabled = state.canProposeAgain && !state.isActing,
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    border = BorderStroke(1.dp, if (state.canProposeAgain) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Text("Proponer otro", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center)
-                }
-                OutlinedButton(
-                    onClick = onRejectClick,
+            if (state.isBuyerTurn) {
+                PrimaryActionButton(
+                    text = "Aceptar ${Format.pesos(request.currentPrice)} c/u",
+                    isBusy = state.pendingAction == RequestAction.ACCEPT,
                     enabled = !state.isActing,
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                    onClick = onAcceptClick,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = onProposeAgainClick,
+                        enabled = state.canProposeAgain && !state.isActing,
+                        modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        border = BorderStroke(1.dp, if (state.canProposeAgain) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Text("Proponer otro", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center)
+                    }
+                    OutlinedButton(
+                        onClick = onRejectClick,
+                        enabled = !state.isActing,
+                        modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.secondary),
+                    ) {
+                        if (state.pendingAction == RequestAction.REJECT) {
+                            BusyIndicator(MaterialTheme.colorScheme.secondary, "Rechazando")
+                        } else {
+                            Text("Rechazar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
+            if (state.canWithdraw) {
+                OutlinedButton(
+                    onClick = onWithdrawClick,
+                    enabled = !state.isActing,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.secondary),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    if (state.pendingAction == RequestAction.REJECT) {
-                        BusyIndicator(MaterialTheme.colorScheme.secondary, "Rechazando")
+                    if (state.pendingAction == RequestAction.WITHDRAW) {
+                        BusyIndicator(MaterialTheme.colorScheme.onSurfaceVariant, "Retirando")
                     } else {
-                        Text("Rechazar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center)
+                        Text("Retirar solicitud", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -477,6 +501,27 @@ private fun RejectDialog(
     )
 }
 
+@Composable
+private fun WithdrawDialog(
+    state: RequestTrackingUiState,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("¿Retirar tu solicitud?", fontWeight = FontWeight.Bold) },
+        text = { Text("La solicitud se cerrará y ${state.sellerName} ya no podrá responderla. Puedes hacer una nueva mientras queden porciones.") },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Retirar", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.secondary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Mantener") }
+        },
+    )
+}
+
 private const val URGENT_MINUTES = 60L
 
 private fun previewState(): RequestTrackingUiState {
@@ -524,7 +569,7 @@ private fun previewState(): RequestTrackingUiState {
 @Composable
 private fun RequestTrackingScreenPreview() {
     CocinaVecinaTheme {
-        RequestTrackingScreen(previewState(), {}, {}, {}, {}, {}, {}, {}, {})
+        RequestTrackingScreen(previewState(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }
 
@@ -543,6 +588,9 @@ private fun RequestTrackingScreenAcceptedPreview() {
             onRejectDismiss = {},
             onRejectConfirm = {},
             onOpenOrderClick = {},
+            onWithdrawClick = {},
+            onWithdrawDismiss = {},
+            onWithdrawConfirm = {},
         )
     }
 }
