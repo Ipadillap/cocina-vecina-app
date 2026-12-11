@@ -34,6 +34,7 @@ dependencies {
     annotationProcessor(libs.lombok)
 
     implementation(libs.bouncycastle.prov)
+    implementation(libs.firebase.admin)
     runtimeOnly(libs.postgresql)
 
     testImplementation(libs.spring.boot.starter.test)

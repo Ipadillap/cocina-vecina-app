@@ -128,7 +128,7 @@ public class OrderService {
         order.setStatus(OrderStatus.READY_FOR_PICKUP.name());
         order.setReadyAt(OffsetDateTime.now());
         audit.log(userId, "ORDER_READY", "order", orderId);
-        notifyParties(order, "ORDER_READY");
+        notifyParties(order, "ORDER_READY", userId);
         return toView(order);
     }
 
@@ -160,7 +160,7 @@ public class OrderService {
             audit.log(userId, "DELIVERY_CODE_FAILED", "order", orderId);
             if (attempts >= MAX_CODE_ATTEMPTS) {
                 order.setCodeHmac(null);
-                notifyParties(order, "DELIVERY_CODE_INVALIDATED");
+                notifyParties(order, "DELIVERY_CODE_INVALIDATED", userId);
                 throw ApiException.rule(
                     "RF-15",
                     "Código incorrecto. Se agotaron los intentos y el código quedó invalidado"
@@ -175,7 +175,7 @@ public class OrderService {
         order.setDeliveredAt(OffsetDateTime.now());
         order.setCodeHmac(null);
         audit.log(userId, "ORDER_DELIVERED", "order", orderId);
-        notifyParties(order, "ORDER_DELIVERED");
+        notifyParties(order, "ORDER_DELIVERED", userId);
         return toView(order);
     }
 
@@ -193,14 +193,15 @@ public class OrderService {
         order.setCodeHmac(null);
         offers.restock(order.getOffer().getId(), order.getPortions());
         audit.log(userId, "ORDER_CANCELLED", "order", orderId, reason.trim());
-        notifyParties(order, "ORDER_CANCELLED");
+        notifyParties(order, "ORDER_CANCELLED", userId);
         return toView(order);
     }
 
-    private void notifyParties(Order order, String type) {
+    private void notifyParties(Order order, String type, Long actorId) {
         events.publishEvent(new RealtimeEvent(
             List.of(order.getBuyer().getId(), order.getSeller().getId()),
-            new UserEvent(type, "order", order.getId(), order.getStatus())
+            new UserEvent(type, "order", order.getId(), order.getStatus()),
+            actorId
         ));
     }
 

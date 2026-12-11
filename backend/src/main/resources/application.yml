@@ -46,6 +46,8 @@ cocinavecina:
     refresh-token-ttl: 30d
   consent:
     text-version: ${CONSENT_TEXT_VERSION:v1}
+  push:
+    credentials-base64: ${FIREBASE_CREDENTIALS_BASE64:}
   encryption:
     key-base64: ${ENCRYPTION_KEY:iui0vbs1Xi9OQM3kQTqsohgZKI8vOKPeBXIVvcHok7w=}
   code:

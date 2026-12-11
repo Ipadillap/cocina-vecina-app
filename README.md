@@ -82,7 +82,10 @@ docker compose --profile full up -d --build
    `SPRING_MAIL_HOST=smtp.resend.com`, `SPRING_MAIL_PORT=465`, `SPRING_MAIL_USERNAME=resend`,
    `SPRING_MAIL_PASSWORD=<api key>` y `SPRING_MAIL_PROPERTIES_MAIL_SMTP_SSL_ENABLE=true`. Si no se definen,
    el enlace de verificación se escribe en el log.
-6. **Respaldo diario (RNF-D-2).** `crontab -e` con
+6. **Push (FCM, opcional).** Crear un proyecto en Firebase con la app Android `cl.udec.cocinavecina`, generar la
+   clave privada en Configuración del proyecto → Cuentas de servicio y guardarla en base64 en
+   `FIREBASE_CREDENTIALS_BASE64`. El `google-services.json` va en `android/app/` (no se versiona).
+7. **Respaldo diario (RNF-D-2).** `crontab -e` con
    `15 4 * * * /ruta/al/repo/infra/backup.sh >> /var/log/cocinavecina-backup.log 2>&1`. Conserva 7 días;
    para restaurar: `gunzip -c archivo.sql.gz | docker compose exec -T db psql -U cocinavecina cocinavecina`.
 
@@ -95,6 +98,7 @@ El worker es la misma imagen con `SPRING_PROFILES_ACTIVE=worker` (sin servidor w
 | `TEAM_CONTACT` | Correo de contacto que exige la política de uso de Nominatim |
 | `DB_PASSWORD` | Clave de la base (la usan `db`, `api` y `worker`) |
 | `JWT_SECRET`, `ENCRYPTION_KEY`, `CODE_HMAC_KEY` | Firma de tokens, cifrado AES-256-GCM y HMAC del código de entrega |
+| `FIREBASE_CREDENTIALS_BASE64` | Cuenta de servicio de Firebase en base64 (`base64 -w0 serviceAccountKey.json`); la leen `api` y `worker`. Vacío desactiva el push y queda solo el WebSocket |
 | `PHOTOS_TYPE`, `PHOTOS_PUBLIC_URL`, `S3_*` | Almacén de fotos: `local` (volumen + Nginx) o `s3` |
 | `TLS_CERTIFICATE`, `TLS_PRIVATE_KEY` | Rutas del certificado dentro del contenedor (por defecto `file:/tls/fullchain.pem` y `file:/tls/privkey.pem`) |
 
@@ -125,7 +129,9 @@ Decisiones de diseño que conviene conocer antes de tocar el código:
 - **Código de entrega (RB-11):** 6 dígitos con `SecureRandom`; la base guarda solo el HMAC-SHA256. El comprador
   lo pide una vez (`POST /v1/orders/{id}/code`) y la app lo guarda; 5 intentos fallidos lo invalidan.
 - **Tiempo real (RF-16):** cada cambio publica un `UserEvent`; tras el commit se envía por WebSocket
-  (`/v1/events`) y, si la app no está abierta, por push. La app además consulta cada 15 s (RNF-D-3).
+  (`/v1/events`) y además por push (FCM) a la otra parte, nunca a quien originó el cambio (`PushNotifier`,
+  `RealtimeEventDispatcher`). El push se envía aunque haya un WebSocket abierto, porque la app lo mantiene en segundo plano.
+  La app además consulta cada 15 s (RNF-D-3).
 
 ## Estado y siguientes pasos
 
@@ -140,14 +146,11 @@ worker) las tareas corren en ese proceso.
 Pendiente, en orden sugerido:
 
 1. **MFA (TOTP)** para moderadores (RNF-S-1).
-2. **Push real (RF-11):** hoy solo se guardan los tokens FCM (`DeviceService`) y no existe ningún emisor; las
-   notificaciones llegan únicamente por WebSocket. Implementar el envío con Firebase Admin SDK (service account
-   por variable de entorno) y agregar `app/google-services.json` (no se versiona) desde la consola de Firebase.
-3. **Límites de abuso (RNF-S-5):** 10 propuestas por hora por comprador y 3 reenvíos de verificación por hora.
-4. **Retención (§5.1):** anonimizar actividad con más de 12 meses y limpiar fotos subidas sin oferta.
-5. Activar los controles estrictos (RNF-M-2): `./gradlew spotlessApply` y `ktlintFormat`, luego
+2. **Límites de abuso (RNF-S-5):** 10 propuestas por hora por comprador y 3 reenvíos de verificación por hora.
+3. **Retención (§5.1):** anonimizar actividad con más de 12 meses y limpiar fotos subidas sin oferta.
+4. Activar los controles estrictos (RNF-M-2): `./gradlew spotlessApply` y `ktlintFormat`, luego
    `isEnforceCheck = true`, `ignoreFailures = false` y `-Pstrict` en CI.
-6. **Pruebas de integración** con Testcontainers (PostGIS) para TC-01 a TC-17, en especial TC-06 (50 aceptaciones
+5. **Pruebas de integración** con Testcontainers (PostGIS) para TC-01 a TC-17, en especial TC-06 (50 aceptaciones
    concurrentes) y TC-07 (suite de accesos no autorizados); luego activar `jacocoTestCoverageVerification` (RNF-M-1).
 
 ## Convenciones
