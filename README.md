@@ -133,26 +133,6 @@ Decisiones de diseño que conviene conocer antes de tocar el código:
   `RealtimeEventDispatcher`). El push se envía aunque haya un WebSocket abierto, porque la app lo mantiene en segundo plano.
   La app además consulta cada 15 s (RNF-D-3).
 
-## Estado y siguientes pasos
-
-Implementado: flujo principal de extremo a extremo (registro → publicar → buscar en mapa y lista →
-proponer/contraofertar/aceptar → desbloqueo → listo para retiro → código/QR → entregado), cancelación,
-reportes con ocultamiento automático, cola de moderación, exportación y eliminación de cuenta (diferida si hay
-pedidos en curso), refresh token rotativo de 30 días con detección de reuso, consentimientos separados con
-revocación, historial mensual del vendedor, calificaciones y tareas programadas (expiración de ofertas,
-solicitudes y ventana de retiro; limpieza de fotos, auditoría y tokens). Con `TASKS_ENABLED=true` (o en el
-worker) las tareas corren en ese proceso.
-
-Pendiente, en orden sugerido:
-
-1. **MFA (TOTP)** para moderadores (RNF-S-1).
-2. **Límites de abuso (RNF-S-5):** 10 propuestas por hora por comprador y 3 reenvíos de verificación por hora.
-3. **Retención (§5.1):** anonimizar actividad con más de 12 meses y limpiar fotos subidas sin oferta.
-4. Activar los controles estrictos (RNF-M-2): `./gradlew spotlessApply` y `ktlintFormat`, luego
-   `isEnforceCheck = true`, `ignoreFailures = false` y `-Pstrict` en CI.
-5. **Pruebas de integración** con Testcontainers (PostGIS) para TC-01 a TC-17, en especial TC-06 (50 aceptaciones
-   concurrentes) y TC-07 (suite de accesos no autorizados); luego activar `jacocoTestCoverageVerification` (RNF-M-1).
-
 ## Convenciones
 
 - Código en inglés: paquetes, clases, métodos, variables, tablas, columnas, rutas de la API, valores de enum y
