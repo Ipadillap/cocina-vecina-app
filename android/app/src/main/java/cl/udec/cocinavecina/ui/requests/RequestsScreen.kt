@@ -31,8 +31,8 @@ import cl.udec.cocinavecina.ui.common.NegotiationRules
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Solicitudes que yo envié como comprador. Responderlas (aceptar, rechazar, proponer otro precio)
- * se hace en [RequestTrackingRoute]; las que recibo como vendedor viven en la pestaña "Vender".
+ * Solicitudes que yo envié como comprador (se responden en [RequestTrackingRoute]) y, si vendo,
+ * las recibidas que esperan mi respuesta (se responden en la pestaña "Vender").
  */
 @Composable
 fun RequestsScreen(
@@ -40,12 +40,21 @@ fun RequestsScreen(
     events: Flow<UserEvent>,
     onOpenRequest: (Long) -> Unit,
     onOpenOrder: (Long) -> Unit,
+    isSeller: Boolean,
+    onOpenReceived: () -> Unit,
 ) {
     var requests by remember { mutableStateOf<List<PurchaseRequestView>?>(null) }
+    var received by remember { mutableStateOf<List<PurchaseRequestView>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(version) {
+        error = null
+        if (isSeller) {
+            repository.call { pendingRequests() }
+                .onSuccess { list -> received = list.filter { it.turn == NegotiationRules.SELLER } }
+                .onFailure { error = it.message }
+        }
         repository.call { myRequests() }.onSuccess { requests = it }.onFailure { error = it.message }
     }
     LaunchedEffect(Unit) {
@@ -54,8 +63,29 @@ fun RequestsScreen(
 
     ErrorMessage(error)
     val list = requests ?: return
-    if (list.isEmpty()) return EmptyState("No has enviado solicitudes todavía.")
+    if (list.isEmpty() && received.isEmpty()) return EmptyState("No tienes solicitudes todavía.")
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (received.isNotEmpty()) {
+            item(key = "received-title") { Text("Recibidas", style = MaterialTheme.typography.titleMedium) }
+            items(received, key = { "received-${it.id}" }) { request ->
+                Card(Modifier.fillMaxWidth().clickable(onClick = onOpenReceived)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "${request.buyerName ?: "Vecino"} · ${request.portions} porción(es)",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            "${Format.pesos(request.currentPrice)} c/u · " +
+                                "ronda ${NegotiationRules.currentRound(request.rounds)} de ${NegotiationRules.MAX_ROUNDS}",
+                        )
+                        Text("Responder en Vender", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            if (list.isNotEmpty()) {
+                item(key = "sent-title") { Text("Enviadas", style = MaterialTheme.typography.titleMedium) }
+            }
+        }
         items(list, key = { it.id }) { request ->
             Card(Modifier.fillMaxWidth().clickable { onOpenRequest(request.id) }) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

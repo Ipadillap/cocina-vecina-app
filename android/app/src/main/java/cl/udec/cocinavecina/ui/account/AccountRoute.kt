@@ -103,6 +103,7 @@ fun AccountRoute(
         onDeleteConfirm = viewModel::onDeleteConfirm,
         onModerationClick = onModerationClick,
         onLogoutClick = onLogout,
+        onRefresh = viewModel::onPullRefresh,
     )
 }
 

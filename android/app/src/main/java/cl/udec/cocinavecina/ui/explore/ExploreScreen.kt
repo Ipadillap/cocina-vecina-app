@@ -3,6 +3,7 @@ package cl.udec.cocinavecina.ui.explore
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +71,7 @@ import java.time.temporal.ChronoUnit
 
 private val ScreenPadding = 16.dp
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreScreen(
     state: ExploreUiState,
@@ -78,6 +83,7 @@ fun ExploreScreen(
     onViewModeChange: (ExploreViewMode) -> Unit,
     onRetry: () -> Unit,
     onOfferClick: (Long) -> Unit,
+    onRefresh: () -> Unit = {},
 ) {
     Column(
         Modifier
@@ -87,26 +93,28 @@ fun ExploreScreen(
         ExploreHeader(state, onPlaceSelect, onCurrentLocationSelect, onRadiusSelect)
         when (state.viewMode) {
             ExploreViewMode.LIST ->
-                LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(bottom = ScreenPadding),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    item(key = "map") {
-                        MapPreview(state, onOfferClick, onExpand = { onViewModeChange(ExploreViewMode.MAP) })
-                    }
-                    item(key = "filters") {
-                        FiltersSection(state, onCategorySelect, onOrderSelect, onViewModeChange)
-                    }
-                    item(key = "status") {
-                        StatusSection(state, onRetry)
-                    }
-                    items(state.visibleOffers, key = { it.id }) { offer ->
-                        OfferCard(
-                            offer = offer,
-                            onClick = { onOfferClick(offer.id) },
-                            modifier = Modifier.padding(horizontal = ScreenPadding),
-                        )
+                PullToRefreshBox(state.isRefreshing, onRefresh, Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = ScreenPadding),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item(key = "map") {
+                            MapPreview(state, onOfferClick, onExpand = { onViewModeChange(ExploreViewMode.MAP) })
+                        }
+                        item(key = "filters") {
+                            FiltersSection(state, onCategorySelect, onOrderSelect, onViewModeChange)
+                        }
+                        item(key = "status") {
+                            StatusSection(state, onRetry)
+                        }
+                        items(state.visibleOffers, key = { it.id }) { offer ->
+                            OfferCard(
+                                offer = offer,
+                                onClick = { onOfferClick(offer.id) },
+                                modifier = Modifier.padding(horizontal = ScreenPadding),
+                            )
+                        }
                     }
                 }
             ExploreViewMode.MAP ->
@@ -127,9 +135,21 @@ fun ExploreScreen(
                         )
                         MapAttribution(Modifier.align(Alignment.BottomStart))
                     }
-                    PrivacyNote()
-                    FiltersSection(state, onCategorySelect, onOrderSelect, onViewModeChange)
-                    StatusSection(state, onRetry)
+                    // Deslizar hacia arriba bajo el mapa vuelve a la lista.
+                    Column(
+                        Modifier.pointerInput(Unit) {
+                            var dragged = 0f
+                            detectVerticalDragGestures(onDragStart = { dragged = 0f }) { _, amount ->
+                                dragged += amount
+                                if (dragged < -32.dp.toPx()) onViewModeChange(ExploreViewMode.LIST)
+                            }
+                        },
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        PrivacyNote()
+                        FiltersSection(state, onCategorySelect, onOrderSelect, onViewModeChange)
+                        StatusSection(state, onRetry)
+                    }
                 }
         }
     }

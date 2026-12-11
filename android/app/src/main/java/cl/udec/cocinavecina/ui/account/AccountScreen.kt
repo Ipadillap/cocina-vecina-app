@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +62,7 @@ import cl.udec.cocinavecina.ui.theme.CocinaVecinaTheme
 private val ScreenPadding = 16.dp
 private const val DELETION_DAYS = 30
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountScreen(
     state: AccountUiState,
@@ -74,6 +77,7 @@ fun AccountScreen(
     onModerationClick: () -> Unit,
     onLogoutClick: () -> Unit,
     onConsentChange: (type: String, granted: Boolean) -> Unit,
+    onRefresh: () -> Unit = {},
 ) {
     val account = state.account
     Column(
@@ -83,30 +87,31 @@ fun AccountScreen(
     ) {
         when {
             account != null ->
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(ScreenPadding),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    ProfileHeader(state, account)
-                    PersonalDataCard(state, account)
-                    PermissionsCard(state, onPermissionClick)
-                    ConsentsCard(state, onConsentChange)
-                    TermsCard(state, onTermsClick)
-                    if (state.isModerator) {
-                        ModerationCard(onModerationClick)
+                PullToRefreshBox(state.isRefreshing, onRefresh, Modifier.weight(1f).fillMaxWidth()) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(ScreenPadding),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        ProfileHeader(state, account)
+                        PersonalDataCard(state, account)
+                        PermissionsCard(state, onPermissionClick)
+                        ConsentsCard(state, onConsentChange)
+                        TermsCard(state, onTermsClick)
+                        if (state.isModerator) {
+                            ModerationCard(onModerationClick)
+                        }
+                        DataOwnershipCard(state, onExportClick, onDeleteClick)
+                        state.message?.let {
+                            Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
+                        }
+                        state.actionError?.let {
+                            Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                        }
+                        LogoutButton(onLogoutClick)
                     }
-                    DataOwnershipCard(state, onExportClick, onDeleteClick)
-                    state.message?.let {
-                        Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
-                    }
-                    state.actionError?.let {
-                        Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
-                    }
-                    LogoutButton(onLogoutClick)
                 }
             state.isLoading ->
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

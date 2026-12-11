@@ -56,6 +56,8 @@ fun OrderDetailRoute(
                             validateDelivery = { id, code -> repository.call { validateDelivery(id, CodeValidation(code)) } },
                             cancelOrder = { id, reason -> repository.call { cancel(id, Cancellation(reason)) } },
                             rateOrder = { id, score, comment -> repository.call { rateOrder(id, NewRating(score, comment)) }.map {} },
+                            readRating = { id -> repository.session.rating(id) },
+                            storeRating = { id, score -> repository.session.saveRating(id, score) },
                         )
                     }
                 },

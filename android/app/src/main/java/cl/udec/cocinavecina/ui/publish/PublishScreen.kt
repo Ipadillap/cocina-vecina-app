@@ -377,7 +377,7 @@ fun PublishScreen(
                         pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                 )
-                2 -> PriceStep(draft)
+                2 -> PriceStep(draft, photoPreview)
                 else -> ScheduleStep(
                     draft = draft,
                     now = now,
@@ -634,7 +634,8 @@ private fun DishStep(draft: PublishDraft, uploading: Boolean, preview: ByteArray
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun PriceStep(draft: PublishDraft) {
+private fun PriceStep(draft: PublishDraft, preview: ByteArray?) {
+    val previewImage = remember(preview) { preview?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StepperCard(
             label = "Porciones",
@@ -705,7 +706,11 @@ private fun PriceStep(draft: PublishDraft) {
                     .size(64.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.secondaryContainer),
-            )
+            ) {
+                if (previewImage != null) {
+                    Image(previewImage, contentDescription = "Foto elegida", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     draft.title,

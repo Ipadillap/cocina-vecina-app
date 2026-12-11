@@ -329,6 +329,8 @@ private fun MainScaffold(
                                 events = container.events.events,
                                 onOpenRequest = { nav.navigate("request/$it") },
                                 onOpenOrder = { nav.navigate("order/$it") },
+                                isSeller = session.isSeller,
+                                onOpenReceived = { nav.openTab(SELL_ROUTE) },
                             )
                         },
                     )

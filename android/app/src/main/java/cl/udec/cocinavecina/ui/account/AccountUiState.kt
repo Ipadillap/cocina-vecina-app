@@ -24,6 +24,7 @@ data class AccountUiState(
     val isLocationGranted: Boolean = false,
     val areNotificationsEnabled: Boolean = false,
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
     val loadError: String? = null,
     val pendingAction: AccountAction? = null,
     val actionError: String? = null,

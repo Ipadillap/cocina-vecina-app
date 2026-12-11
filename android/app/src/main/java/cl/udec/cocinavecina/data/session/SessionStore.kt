@@ -2,6 +2,7 @@ package cl.udec.cocinavecina.data.session
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -31,6 +32,8 @@ class SessionStore(private val context: Context) {
         val REFRESH = stringPreferencesKey("refresh")
 
         fun code(orderId: Long) = stringPreferencesKey("code_$orderId")
+
+        fun rating(orderId: Long) = intPreferencesKey("rating_$orderId")
     }
 
     @Volatile
@@ -99,4 +102,14 @@ class SessionStore(private val context: Context) {
     }
 
     suspend fun code(orderId: Long): String? = context.sessionDataStore.data.first()[Keys.code(orderId)]
+
+    /** `score` 0: el pedido ya está calificado, pero no se conoce la nota (la API no la devuelve). */
+    suspend fun saveRating(
+        orderId: Long,
+        score: Int,
+    ) {
+        context.sessionDataStore.edit { it[Keys.rating(orderId)] = score }
+    }
+
+    suspend fun rating(orderId: Long): Int? = context.sessionDataStore.data.first()[Keys.rating(orderId)]
 }

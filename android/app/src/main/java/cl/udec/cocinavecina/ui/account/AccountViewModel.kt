@@ -32,6 +32,13 @@ class AccountViewModel(
 
     fun onRetry() = load()
 
+    /** Deslizar hacia abajo: recarga todo sin tapar la pantalla. */
+    fun onPullRefresh() {
+        if (mutableState.value.isLoading || mutableState.value.isRefreshing) return
+        mutableState.update { it.copy(isRefreshing = true, actionError = null, message = null) }
+        load(showLoading = false)
+    }
+
     /** Recarga la cuenta sin spinner (p. ej. tras verificar el correo en el navegador). */
     fun refresh() {
         if (mutableState.value.isLoading) return
@@ -124,8 +131,8 @@ class AccountViewModel(
         mutableState.update { it.copy(message = null) }
     }
 
-    private fun load() {
-        mutableState.update { it.copy(isLoading = true, loadError = null) }
+    private fun load(showLoading: Boolean = true) {
+        if (showLoading) mutableState.update { it.copy(isLoading = true, loadError = null) }
         viewModelScope.launch {
             val accountResult = safely { loadAccount() }
             val account = accountResult.getOrNull()
@@ -139,8 +146,24 @@ class AccountViewModel(
             val rating = if (account != null) safely { loadRating(account.id) }.getOrNull() else null
             mutableState.update { state ->
                 accountResult.fold(
-                    onSuccess = { state.copy(isLoading = false, account = it, pickupPoints = pickupPoints, consents = consents, rating = rating) },
-                    onFailure = { failure -> state.copy(isLoading = false, loadError = failure.toMessage(LOAD_ERROR)) },
+                    onSuccess = {
+                        state.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            account = it,
+                            pickupPoints = pickupPoints ?: state.pickupPoints,
+                            consents = consents ?: state.consents,
+                            rating = rating ?: state.rating,
+                        )
+                    },
+                    onFailure = { failure ->
+                        val error = failure.toMessage(LOAD_ERROR)
+                        if (showLoading) {
+                            state.copy(isLoading = false, loadError = error)
+                        } else {
+                            state.copy(isRefreshing = false, actionError = error)
+                        }
+                    },
                 )
             }
         }

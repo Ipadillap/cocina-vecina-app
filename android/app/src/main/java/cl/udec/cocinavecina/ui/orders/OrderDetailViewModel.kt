@@ -29,12 +29,18 @@ class OrderDetailViewModel(
     private val validateDelivery: suspend (orderId: Long, code: String) -> Result<OrderView>,
     private val cancelOrder: suspend (orderId: Long, reason: String) -> Result<OrderView>,
     private val rateOrder: (suspend (orderId: Long, score: Int, comment: String?) -> Result<Unit>)? = null,
+    private val readRating: suspend (orderId: Long) -> Int? = { null },
+    private val storeRating: suspend (orderId: Long, score: Int) -> Unit = { _, _ -> },
     private val clock: () -> Instant = Instant::now,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(OrderDetailUiState(userId = userId, now = clock()))
     val uiState: StateFlow<OrderDetailUiState> = mutableState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            val score = runCatching { readRating(orderId) }.getOrNull() ?: return@launch
+            mutableState.update { it.copy(ratingScore = score, isRatingSubmitted = true) }
+        }
         load(showLoading = true)
     }
 
@@ -111,11 +117,25 @@ class OrderDetailViewModel(
         viewModelScope.launch {
             val comment = current.ratingComment.trim().ifEmpty { null }
             val result = safely { rateFunc(orderId, current.ratingScore, comment) }
+            val failure = result.exceptionOrNull() as? ApiError
+            // En un pedido Entregado, 409 significa que ya estaba calificado.
+            val alreadyRated = failure?.code == 409
+            val score = if (alreadyRated) 0 else current.ratingScore
+            if (result.isSuccess || alreadyRated) runCatching { storeRating(orderId, score) }
             mutableState.update { state ->
-                result.fold(
-                    onSuccess = { state.copy(isRatingBusy = false, isRatingSubmitted = true) },
-                    onFailure = { state.copy(isRatingBusy = false, ratingError = "No se pudo enviar la calificación. Inténtalo de nuevo.") },
-                )
+                when {
+                    result.isSuccess || alreadyRated -> state.copy(isRatingBusy = false, isRatingSubmitted = true, ratingScore = score)
+                    else ->
+                        state.copy(
+                            isRatingBusy = false,
+                            ratingError =
+                                when (failure?.code) {
+                                    0 -> NO_CONNECTION
+                                    422 -> failure?.message.orEmpty()
+                                    else -> RATING_ERROR
+                                },
+                        )
+                }
             }
         }
     }
@@ -258,6 +278,7 @@ class OrderDetailViewModel(
         const val LOAD_ERROR = "No pudimos cargar el pedido. Inténtalo de nuevo."
         const val ACTION_ERROR = "No pudimos completar la acción. Inténtalo de nuevo."
         const val INVALID_CODE = "El código tiene 6 dígitos."
+        const val RATING_ERROR = "No se pudo enviar la calificación. Inténtalo de nuevo."
         private const val MAX_REASON_LENGTH = 200
     }
 }

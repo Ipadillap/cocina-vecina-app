@@ -25,7 +25,10 @@ class Repository(
 ) {
     suspend fun <T> call(block: suspend CocinaVecinaApi.() -> T): Result<T> =
         try {
-            Result.success(api.block())
+            val result = api.block()
+            // Retrofit no lanza con 4xx/5xx en `Response<T>`: se convierte en error para que nunca pase como éxito.
+            if (result is Response<*> && !result.isSuccessful) throw HttpException(result)
+            Result.success(result)
         } catch (e: HttpException) {
             if (e.code() == 401 && session.currentToken != null) session.clear()
             val body = e.response()?.errorBody()?.string()

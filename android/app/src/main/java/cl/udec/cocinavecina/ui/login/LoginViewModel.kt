@@ -68,7 +68,8 @@ class LoginViewModel(
         when ((this as? ApiError)?.code) {
             0 -> NO_CONNECTION
             400, 401 -> INVALID_CREDENTIALS
-            403 -> UNVERIFIED_ACCOUNT
+            // La API responde 403 tanto sin verificar como suspendida o en eliminación: se distingue por el detalle.
+            403 -> if ((this as ApiError).message.contains("no está activa")) INACTIVE_ACCOUNT else UNVERIFIED_ACCOUNT
             else -> SERVER_ERROR
         }
 
@@ -77,6 +78,7 @@ class LoginViewModel(
         const val EMPTY_PASSWORD = "Ingresa tu contraseña"
         const val INVALID_CREDENTIALS = "Correo o contraseña incorrectos."
         const val UNVERIFIED_ACCOUNT = "Tu cuenta aún no está verificada. Abre el enlace que te enviamos al correo."
+        const val INACTIVE_ACCOUNT = "Tu cuenta está suspendida o desactivada. No puedes iniciar sesión."
         const val NO_CONNECTION = "Sin conexión. Revisa tu internet e inténtalo de nuevo."
         const val SERVER_ERROR = "Algo salió mal de nuestro lado. Inténtalo más tarde."
 

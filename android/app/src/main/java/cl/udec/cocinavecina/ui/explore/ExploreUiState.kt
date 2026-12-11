@@ -49,6 +49,7 @@ data class ExploreUiState(
     val category: String? = null,
     val viewMode: ExploreViewMode = ExploreViewMode.LIST,
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val offers: List<NearbyOffer> = emptyList(),
     val error: String? = null,
     val locationNotice: String? = null,

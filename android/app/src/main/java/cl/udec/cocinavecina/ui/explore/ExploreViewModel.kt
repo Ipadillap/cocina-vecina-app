@@ -70,6 +70,12 @@ class ExploreViewModel(
         search(showLoading = false)
     }
 
+    /** Deslizar hacia abajo en la lista. */
+    fun onPullRefresh() {
+        mutableState.update { it.copy(isRefreshing = true, error = null) }
+        search(showLoading = false)
+    }
+
     private fun search(showLoading: Boolean = true) {
         val current = mutableState.value
         searchJob?.cancel()
@@ -99,9 +105,9 @@ class ExploreViewModel(
                                 offers
                                     .filterNot { it.id in myOfferIds }
                                     .map { it.copy(photoUrl = resolvePhotoUrl(it.photoUrl)) }
-                            state.copy(isLoading = false, offers = filtered)
+                            state.copy(isLoading = false, isRefreshing = false, offers = filtered)
                         },
-                        onFailure = { failure -> state.copy(isLoading = false, error = failure.toMessage()) },
+                        onFailure = { failure -> state.copy(isLoading = false, isRefreshing = false, error = failure.toMessage()) },
                     )
                 }
             }

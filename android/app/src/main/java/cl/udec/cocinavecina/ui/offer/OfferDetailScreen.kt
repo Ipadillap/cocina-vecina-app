@@ -2,6 +2,7 @@ package cl.udec.cocinavecina.ui.offer
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,7 @@ import cl.udec.cocinavecina.data.network.OfferView
 import cl.udec.cocinavecina.data.network.RatingSummary
 import cl.udec.cocinavecina.ui.common.CocinaVecinaMark
 import cl.udec.cocinavecina.ui.common.Format
+import cl.udec.cocinavecina.ui.components.FullscreenImage
 import cl.udec.cocinavecina.ui.components.PortionStepper
 import cl.udec.cocinavecina.ui.theme.CocinaVecinaTheme
 import cl.udec.cocinavecina.ui.common.RemoteImage
@@ -149,6 +151,7 @@ private fun OfferPhoto(
     onBack: () -> Unit,
     onReportClick: () -> Unit,
 ) {
+    var isFullscreen by rememberSaveable { mutableStateOf(false) }
     Box(
         Modifier
             .fillMaxWidth()
@@ -158,9 +161,12 @@ private fun OfferPhoto(
             RemoteImage(
                 model = offer.photoUrl,
                 contentDescription = offer.title,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().clickable(onClickLabel = "Ver foto completa") { isFullscreen = true },
                 markSize = 72.dp,
             )
+            if (isFullscreen) {
+                FullscreenImage(offer.photoUrl, offer.title, onDismiss = { isFullscreen = false })
+            }
         } else {
             Box(
                 Modifier

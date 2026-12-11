@@ -73,5 +73,6 @@ fun ExploreRoute(
         onViewModeChange = viewModel::onViewModeChange,
         onRetry = viewModel::onRetry,
         onOfferClick = { offerId -> onOfferClick(offerId, state.offers.firstOrNull { it.id == offerId }?.distanceMeters) },
+        onRefresh = viewModel::onPullRefresh,
     )
 }

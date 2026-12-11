@@ -11,6 +11,7 @@ const val READY_STATUS = "READY_FOR_PICKUP"
 const val DELIVERED_STATUS = "DELIVERED"
 const val PICKUP_VISIBLE_AFTER_DELIVERY_MINUTES = 60L
 const val DELIVERY_CODE_LENGTH = 6
+const val RATING_WINDOW_DAYS = 7L
 
 enum class OrderStep(val status: String, val label: String) {
     ACCEPTED(ACCEPTED_STATUS, "Aceptado"),
@@ -64,6 +65,13 @@ data class OrderDetailUiState(
             if (isInProgress) return true
             val deliveredAt = order.deliveredAt?.let(Instant::parse) ?: return false
             return order.status == DELIVERED_STATUS && now.isBefore(deliveredAt.plusSeconds(PICKUP_VISIBLE_AFTER_DELIVERY_MINUTES * 60))
+        }
+
+    // RF-14: el servidor rechaza calificar pasados 7 días desde la entrega.
+    val isRatingWindowOpen: Boolean
+        get() {
+            val deliveredAt = order?.deliveredAt?.let(Instant::parse) ?: return false
+            return !now.isAfter(deliveredAt.plus(Duration.ofDays(RATING_WINDOW_DAYS)))
         }
 
     val sellerName: String

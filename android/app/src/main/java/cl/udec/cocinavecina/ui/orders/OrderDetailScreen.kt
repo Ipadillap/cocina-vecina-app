@@ -267,12 +267,14 @@ private fun BuyerContent(
     }
     if (order.status == DELIVERED_STATUS) {
         InfoStrip(Icons.Filled.CheckCircle, "¡Listo! Retiraste tu pedido. Que lo disfrutes.", highlighted = false)
-        RatingCard(
-            state = state,
-            onRatingScoreChange = onRatingScoreChange,
-            onRatingCommentChange = onRatingCommentChange,
-            onSubmitRatingClick = onSubmitRatingClick,
-        )
+        if (state.isRatingSubmitted || state.isRatingWindowOpen) {
+            RatingCard(
+                state = state,
+                onRatingScoreChange = onRatingScoreChange,
+                onRatingCommentChange = onRatingCommentChange,
+                onSubmitRatingClick = onSubmitRatingClick,
+            )
+        }
     }
     state.pickup?.takeIf { state.isPickupUnlocked }?.let { pickup ->
         UnlockedCard(pickup, onCallClick, onDirectionsOptionClick, onOpenPickupMapClick)
@@ -315,7 +317,12 @@ private fun RatingCard(
                         tint = MaterialTheme.colorScheme.tertiary,
                     )
                     Text(
-                        text = "¡Gracias por calificar a ${state.sellerName}! ⭐ ${state.ratingScore}/5",
+                        text =
+                            if (state.ratingScore > 0) {
+                                "¡Gracias por calificar a ${state.sellerName}! ⭐ ${state.ratingScore}/5"
+                            } else {
+                                "Ya calificaste este pedido."
+                            },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -334,18 +341,20 @@ private fun RatingCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     (1..5).forEach { star ->
                         val isSelected = star <= state.ratingScore
-                        TextButton(
+                        IconButton(
                             onClick = { onRatingScoreChange(star) },
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Text(
                                 text = if (isSelected) "★" else "☆",
                                 fontSize = 28.sp,
+                                lineHeight = 32.sp,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                             )
                         }
